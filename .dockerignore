@@ -1,0 +1,24 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Documentation
+*.md
+LICENSE
+
+# Tests & local tooling
+tests/
+Makefile
+*.class
+*.jar
+*.tar
+*.sbom.json
+*.spdx.json
+*.sarif
+
+# Editor & OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp

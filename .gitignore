@@ -1,0 +1,26 @@
+# Compiled Java test artifacts
+*.class
+*.jar
+
+# Build & scan outputs
+*.tar
+*.tar.gz
+*.sbom.json
+*.spdx.json
+*.sarif
+dist/
+out/
+tmp/
+
+# Environment & local overrides
+.env
+.env.*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

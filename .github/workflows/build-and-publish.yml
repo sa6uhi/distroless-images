@@ -1,0 +1,251 @@
+name: Build and Publish Distroless Images
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # Rebuild daily at 03:00 UTC so Debian security updates are picked up
+    # automatically even when versions.json has not changed.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+
+# All GitHub Actions below are pinned to major versions and kept up to date by
+# Dependabot (.github/dependabot.yml).
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+      attestations: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: static
+            image_repo: static
+            dockerfile: images/base/static/Dockerfile
+            java_version: ""
+            is_latest: true
+          - name: cc
+            image_repo: cc
+            dockerfile: images/base/cc/Dockerfile
+            java_version: ""
+            is_latest: true
+          - name: java-17
+            image_repo: java
+            dockerfile: images/java/Dockerfile
+            java_version: "17"
+            is_latest: false
+          - name: java-21
+            image_repo: java
+            dockerfile: images/java/Dockerfile
+            java_version: "21"
+            is_latest: false
+          - name: java-25
+            image_repo: java
+            dockerfile: images/java/Dockerfile
+            java_version: "25"
+            is_latest: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve base image references from versions.json
+        id: resolve
+        env:
+          IMAGE_REPO: ${{ matrix.image_repo }}
+          JAVA_VERSION: ${{ matrix.java_version }}
+        run: |
+          set -euo pipefail
+
+          debian_image="$(jq -er '.debian.image' versions.json)"
+          debian_digest="$(jq -r '.debian.digest // ""' versions.json)"
+          if [[ -n "$debian_digest" ]]; then
+            debian_ref="${debian_image}@${debian_digest}"
+          else
+            debian_ref="${debian_image}"
+          fi
+
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
+
+          {
+            echo "image_name=${image_name}"
+            echo "debian_image=${debian_ref}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "build_args<<EOF"
+            echo "DEBIAN_IMAGE=${debian_ref}"
+            if [[ -n "$JAVA_VERSION" ]]; then
+              jdk_image="$(jq -er --arg v "$JAVA_VERSION" '.java[$v].jdk_image' versions.json)"
+              jdk_digest="$(jq -r --arg v "$JAVA_VERSION" '.java[$v].jdk_digest // ""' versions.json)"
+              if [[ -n "$jdk_digest" ]]; then
+                jdk_ref="${jdk_image}@${jdk_digest}"
+              else
+                jdk_ref="${jdk_image}"
+              fi
+              echo "JDK_IMAGE=${jdk_ref}"
+              echo "JAVA_VERSION=${JAVA_VERSION}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved image: ${image_name}"
+          echo "DEBIAN_IMAGE=${debian_ref}"
+          if [[ -n "$JAVA_VERSION" ]]; then
+            echo "JDK_IMAGE=${jdk_ref}"
+            echo "JAVA_VERSION=${JAVA_VERSION}"
+          fi
+
+      - name: Set up QEMU
+        if: github.event_name != 'pull_request'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.resolve.outputs.image_name }}
+          tags: |
+            type=raw,value=${{ matrix.java_version }},enable=${{ matrix.java_version != '' && (github.ref_name == 'main' || github.event_name == 'schedule') }}
+            type=raw,value=latest,enable=${{ matrix.is_latest && (github.ref_name == 'main' || github.event_name == 'schedule') }}
+            type=raw,value=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}{{date 'YYYYMMDD'}},enable={{is_default_branch}}
+            type=sha,prefix=${{ matrix.java_version != '' && format('{0}-sha-', matrix.java_version) || 'sha-' }}
+            type=ref,event=pr,prefix=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}
+
+      # -----------------------------------------------------------------------
+      # Pull Request flow: build single-arch (linux/amd64), load locally,
+      # run smoke tests, and scan with Trivy (fail on CRITICAL).
+      # -----------------------------------------------------------------------
+      - name: Build image (PR - linux/amd64)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: local/${{ matrix.name }}:pr-test
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ steps.resolve.outputs.build_args }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Run smoke tests (PR)
+        if: github.event_name == 'pull_request' && matrix.java_version != ''
+        run: ./tests/smoke-test.sh "local/${{ matrix.name }}:pr-test" "${{ matrix.java_version }}"
+
+      - name: Scan image with Trivy (PR)
+        if: github.event_name == 'pull_request'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: local/${{ matrix.name }}:pr-test
+          format: table
+          exit-code: "1"
+          severity: CRITICAL
+          vuln-type: os,library
+
+      # -----------------------------------------------------------------------
+      # Main / Schedule / Dispatch flow: build & push multi-arch images with
+      # Buildx provenance and SBOM attestations, smoke-test, scan with Trivy
+      # (+ SARIF upload), generate SPDX SBOM, and sign keyless with Cosign.
+      # -----------------------------------------------------------------------
+      - name: Build and push multi-arch image
+        id: build_push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ steps.resolve.outputs.build_args }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Run smoke tests (published digest)
+        if: github.event_name != 'pull_request' && matrix.java_version != ''
+        run: ./tests/smoke-test.sh "${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}" "${{ matrix.java_version }}"
+
+      - name: Scan published image with Trivy (SARIF & CRITICAL gate)
+        id: trivy_scan
+        if: github.event_name != 'pull_request'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "1"
+          severity: CRITICAL
+          vuln-type: os,library
+
+      - name: Upload Trivy SARIF report to GitHub Security
+        if: always() && github.event_name != 'pull_request' && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-${{ matrix.name }}
+
+      - name: Generate SPDX SBOM
+        if: github.event_name != 'pull_request'
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.name }}.spdx.json
+          upload-artifact: false
+
+      - name: Upload SPDX SBOM artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.name }}
+          path: sbom-${{ matrix.name }}.spdx.json
+          retention-days: 30
+
+      - name: Install Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign published image digest (keyless OIDC)
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
+          IMAGE_DIGEST: ${{ steps.build_push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"

@@ -1,0 +1,20 @@
+{
+  "debian": {
+    "image": "debian:trixie-slim",
+    "digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+  },
+  "java": {
+    "17": {
+      "jdk_image": "eclipse-temurin:17-jdk",
+      "jdk_digest": "sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9"
+    },
+    "21": {
+      "jdk_image": "eclipse-temurin:21-jdk",
+      "jdk_digest": "sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d"
+    },
+    "25": {
+      "jdk_image": "eclipse-temurin:25-jdk",
+      "jdk_digest": "sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
+    }
+  }
+}
