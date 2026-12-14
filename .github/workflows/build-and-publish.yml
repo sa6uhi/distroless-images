@@ -10,8 +10,8 @@ on:
     branches:
       - main
   schedule:
-    # Rebuild daily at 03:00 UTC so Debian security updates are picked up
-    # automatically even when versions.json has not changed.
+    # Rebuild daily at 03:00 UTC so upstream Debian & Alpine security updates
+    # are picked up automatically even when versions.json has not changed.
     - cron: "0 3 * * *"
   workflow_dispatch:
 
@@ -43,41 +43,108 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: static
+          - name: static-debian
             image_repo: static
-            dockerfile: images/base/static/Dockerfile
-            java_version: ""
+            variant: debian
+            runtime: ""
+            version: ""
+            dockerfile: images/base/static/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
             is_latest: true
-          - name: cc
+            is_variant_latest: true
+          - name: static-alpine
+            image_repo: static
+            variant: alpine
+            runtime: ""
+            version: ""
+            dockerfile: images/base/static/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
+          - name: cc-debian
             image_repo: cc
-            dockerfile: images/base/cc/Dockerfile
-            java_version: ""
+            variant: debian
+            runtime: ""
+            version: ""
+            dockerfile: images/base/cc/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
             is_latest: true
-          - name: java-17
-            image_repo: java
-            dockerfile: images/java/Dockerfile
-            java_version: "17"
+            is_variant_latest: true
+          - name: cc-alpine
+            image_repo: cc
+            variant: alpine
+            runtime: ""
+            version: ""
+            dockerfile: images/base/cc/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
             is_latest: false
-          - name: java-21
+            is_variant_latest: true
+          - name: java-17-debian
             image_repo: java
-            dockerfile: images/java/Dockerfile
-            java_version: "21"
+            variant: debian
+            runtime: java
+            version: "17"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
             is_latest: false
-          - name: java-25
+            is_variant_latest: false
+          - name: java-17-alpine
             image_repo: java
-            dockerfile: images/java/Dockerfile
-            java_version: "25"
+            variant: alpine
+            runtime: java
+            version: "17"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "21"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "21"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-25-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "25"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
             is_latest: true
+            is_variant_latest: true
+          - name: java-25-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "25"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Resolve base image references from versions.json
+      - name: Resolve base and runtime image references from versions.json
         id: resolve
         env:
           IMAGE_REPO: ${{ matrix.image_repo }}
-          JAVA_VERSION: ${{ matrix.java_version }}
+          VARIANT: ${{ matrix.variant }}
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
 
@@ -90,36 +157,49 @@ jobs:
             fi
           }
 
-          debian_ref="$(resolve_ref \
-            "$(jq -er '.debian.image' versions.json)" \
-            "$(jq -r '.debian.digest // ""' versions.json)")"
+          base_ref="$(resolve_ref \
+            "$(jq -er --arg v "$VARIANT" '.base[$v].image' versions.json)" \
+            "$(jq -r --arg v "$VARIANT" '.base[$v].digest // ""' versions.json)")"
 
           repo_lower="${GITHUB_REPOSITORY,,}"
           image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
 
-          jdk_ref=""
-          if [[ -n "$JAVA_VERSION" ]]; then
-            jdk_ref="$(resolve_ref \
-              "$(jq -er --arg v "$JAVA_VERSION" '.java[$v].jdk_image' versions.json)" \
-              "$(jq -r --arg v "$JAVA_VERSION" '.java[$v].jdk_digest // ""' versions.json)")"
+          runtime_ref=""
+          if [[ -n "$RUNTIME" ]]; then
+            runtime_ref="$(resolve_ref \
+              "$(jq -er --arg r "$RUNTIME" --arg ver "$RUNTIME_VERSION" --arg var "$VARIANT" '.runtimes[$r][$ver][$var].image' versions.json)" \
+              "$(jq -r --arg r "$RUNTIME" --arg ver "$RUNTIME_VERSION" --arg var "$VARIANT" '.runtimes[$r][$ver][$var].digest // ""' versions.json)")"
           fi
 
           {
             echo "image_name=${image_name}"
-            echo "debian_ref=${debian_ref}"
-            echo "jdk_ref=${jdk_ref}"
+            echo "base_ref=${base_ref}"
+            echo "runtime_ref=${runtime_ref}"
             echo "build_args<<EOF"
-            echo "DEBIAN_IMAGE=${debian_ref}"
-            if [[ -n "$JAVA_VERSION" ]]; then
-              echo "JDK_IMAGE=${jdk_ref}"
-              echo "JAVA_VERSION=${JAVA_VERSION}"
+            case "$VARIANT" in
+              debian)
+                echo "DEBIAN_IMAGE=${base_ref}"
+                ;;
+              alpine)
+                echo "ALPINE_IMAGE=${base_ref}"
+                ;;
+              *)
+                echo "Error: unsupported variant '${VARIANT}'" >&2
+                exit 1
+                ;;
+            esac
+            if [[ "$RUNTIME" == "java" ]]; then
+              echo "JDK_IMAGE=${runtime_ref}"
+              echo "JAVA_VERSION=${RUNTIME_VERSION}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Resolved image: ${image_name}"
-          echo "DEBIAN_IMAGE=${debian_ref}"
-          [[ -n "$jdk_ref" ]] && echo "JDK_IMAGE=${jdk_ref}" || true
+          echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "base_ref=${base_ref}"
+          if [[ -n "$runtime_ref" ]]; then
+            echo "runtime_ref=${runtime_ref}"
+          fi
 
       - name: Set up QEMU
         if: github.event_name != 'pull_request'
@@ -142,11 +222,15 @@ jobs:
         with:
           images: ${{ steps.resolve.outputs.image_name }}
           tags: |
-            type=raw,value=${{ matrix.java_version }},enable=${{ matrix.java_version != '' && github.event_name != 'pull_request' }}
             type=raw,value=latest,enable=${{ matrix.is_latest && github.event_name != 'pull_request' }}
-            type=raw,value=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}{{date 'YYYYMMDD'}},enable=${{ github.event_name != 'pull_request' }}
-            type=sha,prefix=${{ matrix.java_version != '' && format('{0}-sha-', matrix.java_version) || 'sha-' }}
-            type=ref,event=pr,prefix=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}
+            type=raw,value=${{ matrix.variant }},enable=${{ matrix.is_variant_latest && github.event_name != 'pull_request' }}
+            type=raw,value=${{ matrix.version }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && github.event_name != 'pull_request' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-{1}', matrix.version, matrix.variant) || '' }},enable=${{ matrix.version != '' && github.event_name != 'pull_request' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}{{date 'YYYYMMDD'}},enable=${{ matrix.variant == 'debian' && github.event_name != 'pull_request' }}
+            type=sha,prefix=${{ matrix.version != '' && format('{0}-sha-', matrix.version) || 'sha-' }},enable=${{ matrix.variant == 'debian' && github.event_name != 'pull_request' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}${{ matrix.variant }}-{{date 'YYYYMMDD'}},enable=${{ github.event_name != 'pull_request' }}
+            type=sha,prefix=${{ matrix.version != '' && format('{0}-{1}-sha-', matrix.version, matrix.variant) || format('{0}-sha-', matrix.variant) }},enable=${{ github.event_name != 'pull_request' }}
+            type=ref,event=pr,prefix=${{ matrix.name }}-
 
       # -----------------------------------------------------------------------
       # Pull Request flow: build single-arch (linux/amd64), load locally,
@@ -168,8 +252,17 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
       - name: Run smoke tests (PR)
-        if: github.event_name == 'pull_request' && matrix.java_version != ''
-        run: ./tests/smoke-test.sh "local/${{ matrix.name }}:pr-test" "${{ matrix.java_version }}"
+        if: github.event_name == 'pull_request'
+        env:
+          IMAGE_REF: local/${{ matrix.name }}:pr-test
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_VERSION: ${{ matrix.version }}
+        run: |
+          if [[ "${RUNTIME}" == "java" ]]; then
+            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}"
+          else
+            ./tests/smoke-test.sh "${IMAGE_REF}"
+          fi
 
       - name: Scan image with Trivy (PR)
         if: github.event_name == 'pull_request'
@@ -184,17 +277,17 @@ jobs:
 
       # -----------------------------------------------------------------------
       # Publish flow (main, v* tags, schedule, workflow_dispatch):
-      # build & push multi-arch images, smoke-test, Trivy scan + SARIF,
+      # build & push images for matrix.platforms, smoke-test, Trivy scan + SARIF,
       # generate SPDX SBOM, sign keyless with Cosign, and stage release meta.
       # -----------------------------------------------------------------------
-      - name: Build and push multi-arch image
+      - name: Build and push image
         id: build_push
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ matrix.platforms }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -208,11 +301,12 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           IMAGE_REF: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
-          JAVA_VERSION: ${{ matrix.java_version }}
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_VERSION: ${{ matrix.version }}
         run: |
           docker pull "${IMAGE_REF}"
-          if [[ -n "${JAVA_VERSION}" ]]; then
-            ./tests/smoke-test.sh "${IMAGE_REF}" "${JAVA_VERSION}"
+          if [[ "${RUNTIME}" == "java" ]]; then
+            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}"
           else
             ./tests/smoke-test.sh "${IMAGE_REF}"
           fi
@@ -262,10 +356,12 @@ jobs:
         env:
           MATRIX_NAME: ${{ matrix.name }}
           IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
+          VARIANT: ${{ matrix.variant }}
+          PLATFORMS: ${{ matrix.platforms }}
           IMAGE_DIGEST: ${{ steps.build_push.outputs.digest }}
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
-          DEBIAN_REF: ${{ steps.resolve.outputs.debian_ref }}
-          JDK_REF: ${{ steps.resolve.outputs.jdk_ref }}
+          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
+          RUNTIME_REF: ${{ steps.resolve.outputs.runtime_ref }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
@@ -273,17 +369,21 @@ jobs:
           jq -n \
             --arg name "$MATRIX_NAME" \
             --arg image "$IMAGE_NAME" \
+            --arg variant "$VARIANT" \
+            --arg platforms "$PLATFORMS" \
             --arg digest "$IMAGE_DIGEST" \
             --arg tags "$IMAGE_TAGS" \
-            --arg debian "$DEBIAN_REF" \
-            --arg jdk "$JDK_REF" \
+            --arg base_ref "$BASE_REF" \
+            --arg runtime_ref "$RUNTIME_REF" \
             '{
               name: $name,
               image: $image,
+              variant: $variant,
+              platforms: ($platforms | split(",") | map(select(length > 0))),
               digest: $digest,
               tags: ($tags | split("\n") | map(select(length > 0))),
-              debian_ref: $debian,
-              jdk_ref: $jdk
+              base_ref: $base_ref,
+              runtime_ref: $runtime_ref
             }' > "release-assets/release-meta-${MATRIX_NAME}.json"
 
       - name: Upload SBOM & release metadata artifact
@@ -337,17 +437,21 @@ jobs:
           {
             echo "## Distroless Images Release \`${RELEASE_TAG}\`"
             echo ""
-            echo "Non-root (\`65532:65532\`), \`FROM scratch\`, multi-arch (\`linux/amd64\`, \`linux/arm64\`) images signed keyless with Cosign and scanned with Trivy \`${TRIVY_VERSION}\`."
+            echo "Non-root (\`65532:65532\`), \`FROM scratch\` Debian and Alpine distroless images signed keyless with Cosign and scanned with Trivy \`${TRIVY_VERSION}\`."
             echo ""
-            echo "| Image | Digest | Tags |"
-            echo "| :--- | :--- | :--- |"
-            for meta in release-assets/release-meta-*.json; do
-              name="$(jq -r '.name' "$meta")"
-              image="$(jq -r '.image' "$meta")"
-              digest="$(jq -r '.digest' "$meta")"
-              tags="$(jq -r '.tags | map("`" + split(":")[1] + "`") | join(", ")' "$meta")"
-              echo "| \`${image}\` (${name}) | \`${digest}\` | ${tags} |"
-            done
+            echo "| Image | Variant | Platforms | Digest | Tags |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            jq -s -r '
+              sort_by([
+                (if .image | endswith("/static") then 0 elif .image | endswith("/cc") then 1 else 2 end),
+                .image,
+                (try (.name | capture("-(?<v>[0-9]+)-").v | tonumber) catch 0),
+                (if .variant == "debian" then 0 else 1 end),
+                .name
+              ])
+              | .[]
+              | "| `\(.image)` (\(.name)) | \(.variant) | \(if (.platforms | type) == "array" then (.platforms | map("`" + . + "`") | join(", ")) else ("`" + .platforms + "`") end) | `\(.digest)` | \(.tags | map("`" + (split(":")[-1]) + "`") | join(", ")) |"
+            ' release-assets/release-meta-*.json
             echo ""
             echo "### Verify with Cosign"
             echo '```bash'
@@ -355,6 +459,11 @@ jobs:
             echo "  --certificate-oidc-issuer \"https://token.actions.githubusercontent.com\" \\"
             echo "  --certificate-identity-regexp \"^https://github.com/${GITHUB_REPOSITORY}/\" \\"
             echo "  ghcr.io/${GITHUB_REPOSITORY,,}/java:25"
+            echo ""
+            echo "cosign verify \\"
+            echo "  --certificate-oidc-issuer \"https://token.actions.githubusercontent.com\" \\"
+            echo "  --certificate-identity-regexp \"^https://github.com/${GITHUB_REPOSITORY}/\" \\"
+            echo "  ghcr.io/${GITHUB_REPOSITORY,,}/java:25-alpine"
             echo '```'
             echo ""
             echo "SPDX SBOMs (\`sbom-*.spdx.json\`) are attached below."

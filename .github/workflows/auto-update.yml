@@ -1,4 +1,4 @@
-name: Auto-Update Upstream Base Image Digests
+name: Auto-Update Upstream Base & Runtime Image Digests
 
 on:
   schedule:
@@ -26,7 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Resolve latest upstream base image digests
+      - name: Resolve latest upstream base and runtime image digests
         id: update
         run: |
           set -euo pipefail
@@ -36,13 +36,11 @@ jobs:
           if git diff --quiet versions.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
             {
+              echo "changed=true"
               echo "summary<<EOF"
               echo "$summary"
               echo "EOF"
-            } >> "$GITHUB_OUTPUT"
-            {
               echo "diff<<EOF"
               git diff -- versions.json
               echo "EOF"
@@ -53,15 +51,15 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
-          commit-message: "chore(deps): update upstream base image digests"
-          title: "chore(deps): update upstream base image digests"
+          commit-message: "chore(deps): update upstream base and runtime image digests"
+          title: "chore(deps): update upstream base and runtime image digests (Debian, Alpine, Temurin)"
           branch: chore/update-base-image-digests
           delete-branch: true
           labels: |
             dependencies
             automated
           body: |
-            Automated daily update of upstream multi-arch manifest list digests in `versions.json`.
+            Automated daily update of upstream base (`Debian`, `Alpine`) and runtime (`Temurin`) image digests in `versions.json`.
 
             ### Summary
             ```text

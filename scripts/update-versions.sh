@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Resolves the latest upstream multi-arch manifest list digests for base images
-# defined in versions.json and atomically updates versions.json.
+# Resolves the latest upstream multi-arch manifest list digests for base and
+# runtime images defined in versions.json and atomically updates versions.json.
 #
 # Usage:
 #   ./scripts/update-versions.sh [--dry-run] [--file <path>]
@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: update-versions.sh [OPTIONS]
 
-Resolve latest upstream multi-arch manifest list digests for images in
+Resolve latest upstream manifest digests for all base and runtime images in
 versions.json and atomically update the file.
 
 Options:
@@ -49,12 +49,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for cmd in jq; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "Error: required dependency '$cmd' is not installed." >&2
-    exit 1
-  fi
-done
+if ! command -v jq >/dev/null 2>&1; then
+  echo "Error: required dependency 'jq' is not installed." >&2
+  exit 1
+fi
 
 if [[ ! -f "$VERSIONS_FILE" ]]; then
   echo "Error: versions file not found: $VERSIONS_FILE" >&2
@@ -162,8 +160,8 @@ resolve_digest() {
 
 TMP_FILE=""
 cleanup() {
-  if [[ -n "$TMP_FILE" && -f "$TMP_FILE" ]]; then
-    rm -f "$TMP_FILE"
+  if [[ -n "$TMP_FILE" ]]; then
+    rm -f "$TMP_FILE" "${TMP_FILE}.next"
   fi
 }
 trap cleanup EXIT
@@ -173,39 +171,36 @@ cp "$VERSIONS_FILE" "$TMP_FILE"
 
 CHANGES=0
 
-# 1. Update Debian base image digest
-debian_image="$(jq -er '.debian.image' "$TMP_FILE")"
-old_debian_digest="$(jq -r '.debian.digest // ""' "$TMP_FILE")"
-new_debian_digest="$(resolve_digest "$debian_image")"
+# Discover and update every { "image": ..., "digest": ... } entry anywhere in versions.json
+mapfile -t entry_paths < <(jq -c 'paths(type == "object" and has("image") and has("digest"))' "$TMP_FILE")
 
-if [[ "$old_debian_digest" != "$new_debian_digest" ]]; then
-  printf 'UPDATE  %-28s %s -> %s\n' "$debian_image" "${old_debian_digest:-<unpinned>}" "$new_debian_digest"
-  jq --arg d "$new_debian_digest" '.debian.digest = $d' "$TMP_FILE" > "${TMP_FILE}.next"
-  mv "${TMP_FILE}.next" "$TMP_FILE"
-  CHANGES=$((CHANGES + 1))
-else
-  printf 'CURRENT %-28s %s\n' "$debian_image" "$new_debian_digest"
+if [[ "${#entry_paths[@]}" -eq 0 ]]; then
+  echo "Error: no {image, digest} entries found in ${VERSIONS_FILE}." >&2
+  exit 1
 fi
 
-# 2. Update all Java JDK base image digests defined in versions.json
-mapfile -t java_versions < <(jq -r '.java | keys[]' "$TMP_FILE")
-for jver in "${java_versions[@]}"; do
-  jdk_image="$(jq -er --arg v "$jver" '.java[$v].jdk_image' "$TMP_FILE")"
-  old_jdk_digest="$(jq -r --arg v "$jver" '.java[$v].jdk_digest // ""' "$TMP_FILE")"
-  new_jdk_digest="$(resolve_digest "$jdk_image")"
+for p in "${entry_paths[@]}"; do
+  img="$(jq -er --argjson p "$p" 'getpath($p).image' "$TMP_FILE")"
+  if [[ -z "$img" ]]; then
+    echo "Error: empty image field at path ${p} in ${VERSIONS_FILE}." >&2
+    exit 1
+  fi
 
-  if [[ "$old_jdk_digest" != "$new_jdk_digest" ]]; then
-    printf 'UPDATE  %-28s %s -> %s\n' "$jdk_image" "${old_jdk_digest:-<unpinned>}" "$new_jdk_digest"
-    jq --arg v "$jver" --arg d "$new_jdk_digest" '.java[$v].jdk_digest = $d' "$TMP_FILE" > "${TMP_FILE}.next"
+  old_dig="$(jq -r --argjson p "$p" 'getpath($p).digest // ""' "$TMP_FILE")"
+  new_dig="$(resolve_digest "$img")"
+
+  if [[ "$old_dig" != "$new_dig" ]]; then
+    printf 'UPDATE  %-32s %s -> %s\n' "$img" "${old_dig:-<unpinned>}" "$new_dig"
+    jq --argjson p "$p" --arg d "$new_dig" 'setpath($p + ["digest"]; $d)' "$TMP_FILE" > "${TMP_FILE}.next"
     mv "${TMP_FILE}.next" "$TMP_FILE"
     CHANGES=$((CHANGES + 1))
   else
-    printf 'CURRENT %-28s %s\n' "$jdk_image" "$new_jdk_digest"
+    printf 'CURRENT %-32s %s\n' "$img" "$new_dig"
   fi
 done
 
 if [[ "$CHANGES" -eq 0 ]]; then
-  echo "All base image digests in ${VERSIONS_FILE} are already up to date."
+  echo "All image digests in ${VERSIONS_FILE} are already up to date."
   exit 0
 fi
 
