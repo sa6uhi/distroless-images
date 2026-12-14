@@ -35,7 +35,7 @@ jobs:
           summary="$(./scripts/update-versions.sh)"
           echo "$summary"
 
-          if git diff --quiet versions.json; then
+          if git diff --quiet -- versions.json images; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             {
@@ -44,7 +44,7 @@ jobs:
               echo "$summary"
               echo "EOF"
               echo "diff<<EOF"
-              git diff -- versions.json
+              git diff -- versions.json images
               echo "EOF"
             } >> "$GITHUB_OUTPUT"
           fi

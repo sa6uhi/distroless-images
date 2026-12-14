@@ -13,7 +13,7 @@
 # Build from repository root:
 #   docker build -f images/base/cc/alpine/Dockerfile -t local/distroless/cc:alpine .
 
-ARG ALPINE_IMAGE=alpine:3.25
+ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 FROM ${ALPINE_IMAGE} AS rootfs
 
@@ -37,7 +37,7 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM scratch
 
-ARG ALPINE_IMAGE=alpine:3.25
+ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 LABEL org.opencontainers.image.title="distroless-cc" \
       org.opencontainers.image.description="Minimal non-root FROM scratch base image with musl, libgcc, libstdc++, zlib, CA certs, tzdata, and apk db metadata (Alpine Linux)." \

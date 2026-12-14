@@ -199,6 +199,25 @@ for p in "${entry_paths[@]}"; do
   fi
 done
 
+sync_dockerfile_args() {
+  local versions_file="$1"
+  local debian_ref alpine_ref jdk25_deb_ref jdk25_alp_ref
+  debian_ref="$(jq -er '.base.debian | "\(.image)@\(.digest)"' "$versions_file")"
+  alpine_ref="$(jq -er '.base.alpine | "\(.image)@\(.digest)"' "$versions_file")"
+  jdk25_deb_ref="$(jq -er '.runtimes.java["25"].debian | "\(.image)@\(.digest)"' "$versions_file")"
+  jdk25_alp_ref="$(jq -er '.runtimes.java["25"].alpine | "\(.image)@\(.digest)"' "$versions_file")"
+
+  local df
+  while IFS= read -r df; do
+    sed -E -i \
+      -e "s|^(ARG DEBIAN_IMAGE=).*|\\1${debian_ref}|" \
+      -e "s|^(ARG ALPINE_IMAGE=).*|\\1${alpine_ref}|" \
+      -e "s|^(ARG JDK_IMAGE=eclipse-temurin:25-jdk)(@sha256:[0-9a-f]{64})?\$|ARG JDK_IMAGE=${jdk25_deb_ref}|" \
+      -e "s|^(ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine)(@sha256:[0-9a-f]{64})?\$|ARG JDK_IMAGE=${jdk25_alp_ref}|" \
+      "$df"
+  done < <(find "${REPO_ROOT}/images" -type f -name 'Dockerfile' | sort)
+}
+
 if [[ "$CHANGES" -eq 0 ]]; then
   echo "All image digests in ${VERSIONS_FILE} are already up to date."
   exit 0
@@ -213,4 +232,5 @@ fi
 chmod --reference="$VERSIONS_FILE" "$TMP_FILE" 2>/dev/null || chmod 0644 "$TMP_FILE"
 mv "$TMP_FILE" "$VERSIONS_FILE"
 TMP_FILE=""
-echo "Updated ${CHANGES} digest(s) in ${VERSIONS_FILE}."
+sync_dockerfile_args "$VERSIONS_FILE"
+echo "Updated ${CHANGES} digest(s) in ${VERSIONS_FILE} and synced Dockerfile default ARGs."

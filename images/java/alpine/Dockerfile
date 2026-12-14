@@ -14,8 +14,8 @@
 #     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk-alpine \
 #     -t local/distroless/java:25-alpine .
 
-ARG ALPINE_IMAGE=alpine:3.25
-ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine
+ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78
 ARG JAVA_VERSION=25
 ARG JLINK_MODULES=ALL-MODULE-PATH
 
@@ -62,8 +62,8 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM scratch
 
-ARG ALPINE_IMAGE=alpine:3.25
-ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine
+ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78
 ARG JAVA_VERSION=25
 
 LABEL org.opencontainers.image.title="distroless-java" \

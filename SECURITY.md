@@ -50,7 +50,7 @@ Do not report security vulnerabilities in public GitHub issues.
 
 Report vulnerabilities in Dockerfiles, scripts, CI workflows, or published images through private disclosure:
 
-1. Open **GitHub Security Advisories** under the repository **Security** tab and select **Report a vulnerability**.
+1. Open [GitHub Security Advisories](https://github.com/sa6uhi/distroless-images/security/advisories/new) and select **Report a vulnerability**.
 2. Provide the affected image name, tag, and digest (`sha256:...`).
 3. Include reproduction steps or scanner output (for example, a Trivy or Grype report).
 4. Describe the potential impact and any suggested remediation.
