@@ -129,9 +129,9 @@ Four automated loops enforce security gates, updates, provenance, and continuous
 2. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`) with a 7-day `cooldown`.
 3. **Trusted build, sign, and release (`.github/workflows/build-and-publish.yml`, `Build, Sign, and Release Images`)**: Runs only on `main`, `v*` tags, `schedule` (`03:00 UTC`), and `workflow_dispatch`.
    - **Build, test, and dual scan**: Builds target architectures, pulls each digest for `./tests/smoke-test.sh`, and runs both Trivy and Grype CVE scans.
-   - **Provenance and signing**: Generates SPDX SBOMs, attaches GitHub SLSA Build Provenance, signs with Cosign OIDC, and attaches Cosign SPDX SBOM attestations.
+   - **Provenance and signing**: Generates SPDX SBOMs, signs with Cosign OIDC, attaches Cosign SPDX SBOM attestations, and attaches GitHub SLSA Build Provenance (active when public).
    - **Releases**: Publishes GitHub Releases with `sbom-*.spdx.json` files on `main`, `v*` tags, and manual runs. Scheduled runs skip release creation.
-4. **Supply-chain controls and audit (`.github/workflows/scorecard.yml`, `harden-runner`)**: Workflows verify SHA-256 checksums for downloaded CI tools and configure `harden-runner` (active when public). OpenSSF Scorecard runs weekly (`Monday 05:15 UTC`) and on pushes to `main`.
+4. **Supply-chain controls and audit (`.github/workflows/scorecard.yml`, `harden-runner`)**: Workflows verify SHA-256 checksums for downloaded CI tools and configure `harden-runner` and OpenSSF Scorecard (both active when public, weekly on `Monday 05:15 UTC` and on pushes to `main`).
 
 ### Runtime Hardening Suite (`tests/smoke-test.sh`)
 

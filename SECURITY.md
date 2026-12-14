@@ -34,8 +34,8 @@ Older non-LTS tags and unmaintained branches do not receive security updates.
 - **Dual CVE scans and tool checksums**: CI runs both Trivy and Grype image scans (`CRITICAL` gate) plus Trivy repo scans. Workflows verify SHA-256 checksums for downloaded CI tools.
 - **Pull request hygiene**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, and policy enforcement. Branch protection on `main` requires `PR Gate (All Checks)`.
 - **SHA-pinned CI dependencies**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups weekly updates with a 7-day `cooldown`.
-- **Runtime monitoring and audit**: Workflows configure `harden-runner` (active when public) and OpenSSF Scorecard (`scorecard.yml`). Daily workflows refresh digests (`01:30 UTC`) and rebuild images (`03:00 UTC`).
-- **Cryptographic provenance**: CI generates GitHub SLSA Build Provenance (`gh attestation verify`), Cosign keyless signatures (`cosign verify`), and Cosign SPDX SBOM attestations (`cosign verify-attestation --type spdxjson`).
+- **Runtime monitoring and audit**: Workflows configure `harden-runner` and OpenSSF Scorecard (`scorecard.yml`), which activate when the repository is public. Daily workflows refresh digests (`01:30 UTC`) and rebuild images (`03:00 UTC`).
+- **Cryptographic provenance**: CI generates Buildx provenance, Cosign keyless signatures (`cosign verify`), Cosign SPDX SBOM attestations (`cosign verify-attestation --type spdxjson`), and GitHub SLSA Build Provenance (`gh attestation verify`, active when public).
 
 See [AGENTS.md](AGENTS.md) for the full list of security and workflow invariants.
 
