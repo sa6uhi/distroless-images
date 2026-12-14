@@ -117,7 +117,7 @@ Nine of the ten images build and publish multi-arch OCI manifests for `linux/amd
 
 CI publishes all images under `ghcr.io/<owner>/distroless-images/<image>`:
 
-- **Debian (`glibc`) is the default**: `static:latest`, `cc:latest`, `java:latest` (Java 25 LTS), `java:25`, `java:21`, and `java:17`.
+- **Debian (`glibc`) is the default**: `static:latest` (`debian`, `debian13`), `cc:latest` (`debian`, `debian13`), `java:latest` (`debian`, `debian13`), `java:25` (`25-debian`, `25-debian13`), `java:21` (`21-debian`, `21-debian13`), and `java:17` (`17-debian`, `17-debian13`).
 - **Alpine (`musl`) uses `alpine` tags**: `static:alpine`, `cc:alpine`, `java:25-alpine` (`alpine`), `java:21-alpine`, and `java:17-alpine`.
 - **Immutable tags**: Published builds also push date-stamped and commit-SHA tags alongside OCI digests.
 
