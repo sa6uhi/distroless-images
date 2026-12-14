@@ -3,8 +3,8 @@ set -euo pipefail
 
 usage() {
   echo "Usage: $0 <image-ref> [expected-java-major]" >&2
-  echo "  image-ref           Docker image reference to test (e.g., distroless-java:21)" >&2
-  echo "  expected-java-major Optional Java major version (e.g., 17 or 21) to run Java runtime checks" >&2
+  echo "  image-ref           Docker image reference to test (e.g., local/distroless/java:25 or local/distroless/java:25-alpine)" >&2
+  echo "  expected-java-major Optional Java major version (e.g., 17, 21, or 25) to run Java runtime checks" >&2
   exit 2
 }
 
@@ -58,7 +58,7 @@ fi
 pass "Config.User is '${IMAGE_USER}' (non-root)"
 
 IMAGE_SIZE_BYTES="$(docker image inspect --format '{{.Size}}' "${IMAGE_REF}")"
-IMAGE_SIZE_MB="$(awk "BEGIN {printf \"%.2f\", ${IMAGE_SIZE_BYTES} / 1048576}")"
+IMAGE_SIZE_MB="$(awk -v bytes="${IMAGE_SIZE_BYTES}" 'BEGIN {printf "%.2f", bytes / 1048576}')"
 pass "Image size: ${IMAGE_SIZE_MB} MB (${IMAGE_SIZE_BYTES} bytes)"
 
 # ---------------------------------------------------------------------------
@@ -69,7 +69,11 @@ echo "[2/3] Verifying absence of shells and package managers..."
 
 FORBIDDEN_BINARIES=(
   "/bin/sh"
+  "/bin/ash"
+  "/bin/busybox"
   "/bin/bash"
+  "/sbin/apk"
+  "/usr/bin/apk"
   "/usr/bin/apt-get"
   "/usr/bin/dpkg"
   "/usr/bin/curl"
@@ -78,8 +82,11 @@ FORBIDDEN_BINARIES=(
 
 for bin in "${FORBIDDEN_BINARIES[@]}"; do
   case "${bin}" in
-    /bin/sh|/bin/bash)
+    /bin/sh|/bin/ash|/bin/bash)
       probe_args=(-c "true")
+      ;;
+    /bin/busybox)
+      probe_args=(--help)
       ;;
     *)
       probe_args=(--version)
