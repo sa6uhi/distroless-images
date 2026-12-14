@@ -1,0 +1,3 @@
+ignored:
+  - DL3008 # Nightly builds install latest Debian security updates.
+  - DL3018 # Nightly builds install latest Alpine security updates.

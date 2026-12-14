@@ -1,0 +1,193 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  lint-dockerfiles:
+    name: Lint Dockerfiles
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Run hadolint on all Dockerfiles
+        uses: hadolint/hadolint-action@v3.5.0
+        with:
+          recursive: true
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+  lint-shell:
+    name: Lint Shell Scripts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check bash and sh syntax and run shellcheck
+        run: |
+          set -euo pipefail
+          bash -n scripts/extract-deb-libs.sh scripts/update-versions.sh tests/smoke-test.sh
+          sh -n scripts/extract-apk-libs.sh scripts/build-jre.sh
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck -S warning scripts/*.sh tests/*.sh
+
+  lint-workflows:
+    name: Lint Workflows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Download and run actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz actionlint
+          ./actionlint
+          rm -f actionlint
+
+  validate-policy:
+    name: Validate Policy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Validate versions.json, Dockerfiles, prose dashes, and workflow paths
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          errors = []
+
+          # 1. Validate versions.json schema and sha256 digests
+          try:
+              versions = json.loads(Path("versions.json").read_text(encoding="utf-8"))
+          except Exception as exc:
+              errors.append(f"versions.json is not valid JSON: {exc}")
+              versions = None
+
+          if versions is not None:
+              digest_re = re.compile(r"^sha256:[0-9a-f]{64}$")
+              entries = []
+
+              def walk(node, path):
+                  if isinstance(node, dict):
+                      if "image" in node and "digest" in node:
+                          entries.append((path, node))
+                      for k, v in node.items():
+                          walk(v, f"{path}.{k}" if path else k)
+                  elif isinstance(node, list):
+                      for i, v in enumerate(node):
+                          walk(v, f"{path}[{i}]")
+
+              walk(versions, "")
+              if not entries:
+                  errors.append("versions.json contains no {image, digest} entries")
+              for path, obj in entries:
+                  img = obj.get("image")
+                  dig = obj.get("digest")
+                  if not isinstance(img, str) or not img:
+                      errors.append(f"versions.json {path}: missing or empty 'image'")
+                  if not isinstance(dig, str) or not digest_re.match(dig):
+                      errors.append(f"versions.json {path} ({img}): invalid digest {dig!r}")
+
+          # 2. Validate all images/**/Dockerfile end with FROM scratch and set USER 65532:65532
+          dockerfiles = sorted(Path("images").rglob("Dockerfile"))
+          if not dockerfiles:
+              errors.append("No Dockerfiles found under images/")
+          for df in dockerfiles:
+              lines = df.read_text(encoding="utf-8").splitlines()
+              from_stages = []
+              last_from_idx = -1
+              for idx, raw in enumerate(lines):
+                  stripped = raw.strip()
+                  if not stripped or stripped.startswith("#"):
+                      continue
+                  m = re.match(r"^FROM\s+(\S+)", stripped, re.IGNORECASE)
+                  if m:
+                      from_stages.append(m.group(1))
+                      last_from_idx = idx
+              if not from_stages or from_stages[-1] != "scratch":
+                  got = from_stages[-1] if from_stages else "none"
+                  errors.append(f"{df}: final FROM instruction must be 'FROM scratch' (got {got!r})")
+              final_stage = lines[last_from_idx + 1 :] if last_from_idx >= 0 else []
+              has_nonroot = any(
+                  re.match(r"^USER\s+65532:65532(\s|$)", ln.strip(), re.IGNORECASE)
+                  for ln in final_stage
+                  if ln.strip() and not ln.strip().startswith("#")
+              )
+              if not has_nonroot:
+                  errors.append(f"{df}: final stage must set 'USER 65532:65532'")
+
+          # 3. Validate zero em-dashes or en-dashes in tracked repo files
+          raw_paths = subprocess.check_output(
+              ["git", "ls-files", "-z", "--", "*.md", "docs", "scripts", "tests", "images", ".github"],
+          )
+          forbidden = (
+              (b"\xe2\x80\x94", "em-dash (U+2014)"),
+              (b"\xe2\x80\x93", "en-dash (U+2013)"),
+          )
+          for p_bytes in raw_paths.split(b"\x00"):
+              if not p_bytes:
+                  continue
+              p = Path(p_bytes.decode("utf-8"))
+              if not p.is_file():
+                  continue
+              data = p.read_bytes()
+              for seq, label in forbidden:
+                  if seq in data:
+                      errors.append(f"{p}: contains forbidden {label}")
+
+          # 4. Validate every dockerfile path in build-and-publish.yml exists on disk
+          wf_json = subprocess.check_output(
+              [
+                  "ruby",
+                  "-ryaml",
+                  "-rjson",
+                  "-e",
+                  'puts JSON.generate(YAML.load_file(".github/workflows/build-and-publish.yml"))',
+              ],
+              text=True,
+          )
+          wf = json.loads(wf_json)
+          for row in wf["jobs"]["build"]["strategy"]["matrix"]["include"]:
+              df_path = row.get("dockerfile", "")
+              if not df_path or not Path(df_path).is_file():
+                  errors.append(f"build-and-publish.yml matrix '{row.get('name')}': missing dockerfile {df_path!r}")
+
+          if errors:
+              for err in errors:
+                  print(f"ERROR: {err}")
+              raise SystemExit(1)
+
+          print("All policy checks passed.")
+          PY
