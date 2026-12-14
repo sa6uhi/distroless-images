@@ -6,7 +6,7 @@
     },
     "alpine": {
       "image": "alpine:3.25",
-      "digest": ""
+      "digest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
     }
   },
   "runtimes": {
@@ -18,7 +18,7 @@
         },
         "alpine": {
           "image": "eclipse-temurin:17-jdk-alpine",
-          "digest": ""
+          "digest": "sha256:c4ca466f9ff25bdb4d28ff87199655c027d37b00226469e61d53f5fa11aae873"
         }
       },
       "21": {
@@ -28,7 +28,7 @@
         },
         "alpine": {
           "image": "eclipse-temurin:21-jdk-alpine",
-          "digest": ""
+          "digest": "sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13"
         }
       },
       "25": {
@@ -38,7 +38,7 @@
         },
         "alpine": {
           "image": "eclipse-temurin:25-jdk-alpine",
-          "digest": ""
+          "digest": "sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78"
         }
       }
     }
