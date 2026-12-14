@@ -1,20 +1,46 @@
 {
-  "debian": {
-    "image": "debian:trixie-slim",
-    "digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+  "base": {
+    "debian": {
+      "image": "debian:trixie-slim",
+      "digest": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+    },
+    "alpine": {
+      "image": "alpine:3.25",
+      "digest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+    }
   },
-  "java": {
-    "17": {
-      "jdk_image": "eclipse-temurin:17-jdk",
-      "jdk_digest": "sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9"
-    },
-    "21": {
-      "jdk_image": "eclipse-temurin:21-jdk",
-      "jdk_digest": "sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d"
-    },
-    "25": {
-      "jdk_image": "eclipse-temurin:25-jdk",
-      "jdk_digest": "sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
+  "runtimes": {
+    "java": {
+      "17": {
+        "debian": {
+          "image": "eclipse-temurin:17-jdk",
+          "digest": "sha256:1d0ac6d98a063ae0e3971141faa815077dbf7a76aff7759fd1123d7256307ca9"
+        },
+        "alpine": {
+          "image": "eclipse-temurin:17-jdk-alpine",
+          "digest": "sha256:c4ca466f9ff25bdb4d28ff87199655c027d37b00226469e61d53f5fa11aae873"
+        }
+      },
+      "21": {
+        "debian": {
+          "image": "eclipse-temurin:21-jdk",
+          "digest": "sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d"
+        },
+        "alpine": {
+          "image": "eclipse-temurin:21-jdk-alpine",
+          "digest": "sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13"
+        }
+      },
+      "25": {
+        "debian": {
+          "image": "eclipse-temurin:25-jdk",
+          "digest": "sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
+        },
+        "alpine": {
+          "image": "eclipse-temurin:25-jdk-alpine",
+          "digest": "sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78"
+        }
+      }
     }
   }
 }

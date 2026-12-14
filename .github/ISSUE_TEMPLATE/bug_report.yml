@@ -1,0 +1,53 @@
+name: Bug Report
+description: Report a bug in a container image, Dockerfile, build script, or workflow.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Provide exact image details and steps to reproduce the problem. Do not report security vulnerabilities here; use GitHub Security Advisories instead.
+  - type: input
+    id: image_ref
+    attributes:
+      label: Image Tag and Digest
+      description: Enter the exact GHCR tag or local tag and SHA256 digest.
+      placeholder: ghcr.io/<owner>/distroless-images/java:25@sha256:...
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Select the host and container CPU architecture.
+      options:
+        - linux/amd64
+        - linux/arm64
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: Reproduction Steps
+      description: List the commands or Dockerfile steps that trigger the issue.
+      placeholder: |
+        1. Run `docker run --rm ...`
+        2. Observe the failure.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_output
+    attributes:
+      label: Expected Output
+      description: Describe what you expect to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual_output
+    attributes:
+      label: Actual Output
+      description: Paste logs, error messages, or test output.
+      render: text
+    validations:
+      required: true

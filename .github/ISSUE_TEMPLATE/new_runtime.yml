@@ -1,0 +1,45 @@
+name: New Runtime Proposal
+description: Propose a new distroless language runtime track.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Align on base layers, supported variants, and smoke tests before adding a new runtime under `images/<runtime>/`.
+  - type: input
+    id: runtime_name
+    attributes:
+      label: Runtime Name
+      description: Enter the directory name under `images/` and `.runtimes.` in `versions.json`.
+      placeholder: go, node, python, or rust
+    validations:
+      required: true
+  - type: checkboxes
+    id: variants
+    attributes:
+      label: OS Variants and Base Layer
+      description: Select the target OS variants and base rootfs tracks.
+      options:
+        - label: Debian 13 (trixie / glibc)
+          required: false
+        - label: Alpine 3.25 (musl)
+          required: false
+        - label: Base layer `base/static`
+          required: false
+        - label: Base layer `base/cc`
+          required: false
+  - type: textarea
+    id: lts_versions
+    attributes:
+      label: LTS Versions and Support Policy
+      description: List the runtime versions to support and their upstream EOL schedule.
+    validations:
+      required: true
+  - type: textarea
+    id: smoke_test_design
+    attributes:
+      label: Smoke Test Design
+      description: Describe offline checks for runtime version, UID 65532, read-only `/`, writable `/tmp`, `tzdata`, and CA certificates.
+    validations:
+      required: true

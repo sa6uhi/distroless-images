@@ -5,6 +5,7 @@
 
 # Documentation
 *.md
+docs/
 LICENSE
 
 # Tests & local tooling

@@ -1,19 +1,21 @@
 # Contributing to `distroless-images`
 
-Thank you for your interest in contributing! We welcome bug reports, documentation improvements, security enhancements, and new minimal runtime images.
+We welcome bug reports, documentation updates, security improvements, and new minimal runtime images.
 
 ---
 
 ## Design Principles
 
-Every image in this repository must adhere to the following non-negotiable rules:
+Every image in this repository must follow six rules:
 
-1. **`FROM scratch` final stage**: Copy only explicitly enumerated files into the runtime stage.
-2. **Non-root by default**: Always set `USER 65532:65532` (`nonroot:nonroot`).
-3. **Zero shells & zero package managers**: Never include `/bin/sh`, `/bin/bash`, `apt-get`, `dpkg`, `curl`, `wget`, or similar utilities in the final stage.
-4. **Debian (`glibc`) foundation**: Build runtime dependencies from pinned Debian bases for broad binary and JVM/native compatibility.
-5. **Scanner metadata**: Preserve `/var/lib/dpkg/status.d` entries for copied Debian packages so Trivy, Grype, and Syft can accurately audit the final image.
-6. **Pinned & reproducible inputs**: Pin base image versions/digests and runtime versions explicitly.
+1. **`FROM scratch` final stage**: Copy only explicitly listed files into the final runtime stage.
+2. **Non-root user**: Set `USER 65532:65532` (`nonroot:nonroot`) on every image.
+3. **Zero shells and package managers**: Exclude `/bin/sh`, `/bin/ash`, `/bin/busybox`, `/bin/bash`, `/sbin/apk`, `/usr/bin/apk`, `apt-get`, `dpkg`, `curl`, and `wget`.
+4. **Dual OS foundation**: Support both **Debian 13 (`trixie` / `glibc`)** and **Alpine 3.25 (`musl`)** tracks cleanly.
+5. **Scanner metadata**: Preserve `/var/lib/dpkg/status.d` for Debian packages. Write a filtered `/lib/apk/db/installed` for shipped Alpine packages only (never `busybox` or `apk-tools`).
+6. **Pinned inputs**: Pin upstream base and runtime image digests explicitly in `versions.json`.
+
+Read [AGENTS.md](AGENTS.md) and the [Architecture Guide](docs/ARCHITECTURE.md) for full rules and build details.
 
 ---
 
@@ -21,22 +23,37 @@ Every image in this repository must adhere to the following non-negotiable rules
 
 ### Prerequisites
 
+Install these tools before building locally:
+
 - Docker (with BuildKit enabled)
 - GNU `make`
 - `bash`
+- `jq`
 
-### Building & Testing Locally
+### Build and Test Locally
+
+Run `Makefile` targets to build and verify local images:
 
 ```bash
-# Build a specific image (example: Java 21)
-make build-java-21
+# Build Java 25 images (Debian default or Alpine variant)
+make build-java-25
+make build-java-25-alpine
 
-# Run the test suite
+# Build all Alpine images or all 10 images
+make build-alpine
+make build-all
+
+# Run the full test suite
 make test
+```
 
-# Or run the smoke test script directly against any built image
-./tests/smoke-test.sh distroless-java:21 21
-./tests/smoke-test.sh distroless-base-static:latest
+Run the smoke test script directly against any locally built image:
+
+```bash
+./tests/smoke-test.sh local/distroless/java:25 25
+./tests/smoke-test.sh local/distroless/java:25-alpine 25
+./tests/smoke-test.sh local/distroless/static:latest
+./tests/smoke-test.sh local/distroless/static:alpine
 ```
 
 ---
@@ -44,28 +61,30 @@ make test
 ## Pull Request Guidelines
 
 1. Fork the repository and create a feature branch from `main`.
-2. Keep changes focused and well-scoped.
-3. If adding a new runtime or modifying an existing Dockerfile:
-   - Add or update corresponding smoke tests under `tests/`.
-   - Update `README.md` (and `SECURITY.md` if adding a new supported image track).
-4. Ensure all local smoke tests pass before opening a PR:
-   - Non-root user is `65532:65532`
-   - No shells or package managers exist in the image
-   - Runtime-specific checks (`tzdata`, `ca-certificates`, `/tmp` writability, `/` immutability) pass
-5. Write clear, descriptive commit messages and PR descriptions explaining *why* the change is needed.
+2. Keep each pull request focused on one change.
+3. Never push directly to `main`. Branch protection requires `PR Gate (All Checks)` from `.github/workflows/pr.yml`.
+4. Add or update smoke tests under `tests/` when changing Dockerfiles or adding runtimes.
+5. Update `README.md`, `SECURITY.md`, and `docs/ARCHITECTURE.md` in ASD-STE100 without long dashes.
+6. Verify that all checks pass before opening a pull request:
+   - `USER` equals `65532:65532`, zero SUID/SGID files, and zero world-writable files outside `/tmp`.
+   - Zero forbidden Debian or Alpine binaries exist.
+   - Runtime checks (`tzdata`, `ca-certificates`, `/tmp` writability, `/` immutability) pass under Kubernetes `restricted` PSS flags.
+   - `hadolint`, `shellcheck`, `actionlint`, `zizmor`, and dual CVE scans (Trivy and Grype) report no blocking errors.
+7. Write clear commit messages and pull request descriptions that explain why the change is necessary.
 
 ---
 
 ## Adding a New Runtime Image
 
-When proposing a new runtime (e.g., `go`, `node`, `python`, `rust`):
+Follow these steps to propose a new runtime (such as `go`, `node`, `python`, or `rust`):
 
-- Open an issue first to align on base layer choice (`base/static` vs `base/cc`), versioning/LTS policy, and smoke test coverage.
-- Place the Dockerfile under `images/<runtime>/Dockerfile`.
-- Include a minimal, offline-capable smoke test verifying runtime version, UID `65532`, `/` immutability, `/tmp` writability, `tzdata`, and `ca-certificates`.
+1. Open an issue to align on the base layer (`base/static` or `base/cc`), version policy, and smoke tests.
+2. Create `images/<runtime>/debian/Dockerfile` and `images/<runtime>/alpine/Dockerfile`.
+3. Register upstream image references and digests under `.runtimes.<runtime>` in `versions.json` (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+4. Add an offline smoke test that checks runtime version, UID `65532`, `/` immutability, `/tmp` writability, `tzdata`, and `ca-certificates`.
 
 ---
 
 ## License
 
-By contributing to this repository, you agree that your contributions will be licensed under the [Apache License 2.0](LICENSE).
+By contributing to this repository, you license your contributions under the [Apache License 2.0](LICENSE).

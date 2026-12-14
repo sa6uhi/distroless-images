@@ -1,0 +1,631 @@
+name: PR Validation & Security Scans
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+  TRIVY_VERSION: v0.77.0
+
+# All GitHub Actions below are pinned to full commit SHAs and kept up to date by
+# Dependabot (.github/dependabot.yml).
+jobs:
+  lint-dockerfiles:
+    name: "PR: Lint Dockerfiles (hadolint)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run hadolint on all Dockerfiles
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          recursive: true
+          config: .hadolint.yaml
+          failure-threshold: warning
+
+  lint-shell:
+    name: "PR: Lint Shell Scripts (shellcheck)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check bash and sh syntax and run shellcheck
+        run: |
+          set -euo pipefail
+          bash -n scripts/extract-deb-libs.sh scripts/update-versions.sh tests/smoke-test.sh
+          sh -n scripts/extract-apk-libs.sh scripts/build-jre.sh
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck -S warning scripts/*.sh tests/*.sh
+
+  lint-workflows:
+    name: "PR: Lint Workflows (actionlint)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        if: github.event.repository.visibility == 'public'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download, verify, and run actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint
+          rm -f actionlint actionlint.tar.gz
+
+  lint-workflow-security:
+    name: "PR: Audit Workflow Security (zizmor)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        if: github.event.repository.visibility == 'public'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Audit GitHub Actions workflows with zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          min-severity: medium
+
+  scan-repo-security:
+    name: "PR: Scan Repository Secrets & Misconfig (Trivy)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Harden Runner
+        if: github.event.repository.visibility == 'public'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan repository for misconfigurations and secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+
+  validate-policy:
+    name: "PR: Validate Policy & Digests"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate versions.json, Dockerfiles, prose dashes, SHA pinning, and workflow trust boundaries
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          errors = []
+
+          # 1. Validate versions.json schema and sha256 digests
+          try:
+              versions = json.loads(Path("versions.json").read_text(encoding="utf-8"))
+          except Exception as exc:
+              errors.append(f"versions.json is not valid JSON: {exc}")
+              versions = None
+
+          if versions is not None:
+              digest_re = re.compile(r"^sha256:[0-9a-f]{64}$")
+              entries = []
+
+              def walk(node, path):
+                  if isinstance(node, dict):
+                      if "image" in node and "digest" in node:
+                          entries.append((path, node))
+                      for k, v in node.items():
+                          walk(v, f"{path}.{k}" if path else k)
+                  elif isinstance(node, list):
+                      for i, v in enumerate(node):
+                          walk(v, f"{path}[{i}]")
+
+              walk(versions, "")
+              if not entries:
+                  errors.append("versions.json contains no {image, digest} entries")
+              for path, obj in entries:
+                  img = obj.get("image")
+                  dig = obj.get("digest")
+                  if not isinstance(img, str) or not img:
+                      errors.append(f"versions.json {path}: missing or empty 'image'")
+                  if not isinstance(dig, str) or not digest_re.match(dig):
+                      errors.append(f"versions.json {path} ({img}): invalid digest {dig!r}")
+
+          # 2. Validate all images/**/Dockerfile end with FROM scratch and set USER 65532:65532
+          dockerfiles = sorted(Path("images").rglob("Dockerfile"))
+          if not dockerfiles:
+              errors.append("No Dockerfiles found under images/")
+          for df in dockerfiles:
+              lines = df.read_text(encoding="utf-8").splitlines()
+              from_stages = []
+              last_from_idx = -1
+              for idx, raw in enumerate(lines):
+                  stripped = raw.strip()
+                  if not stripped or stripped.startswith("#"):
+                      continue
+                  m = re.match(r"^FROM\s+(\S+)", stripped, re.IGNORECASE)
+                  if m:
+                      from_stages.append(m.group(1))
+                      last_from_idx = idx
+              if not from_stages or from_stages[-1] != "scratch":
+                  got = from_stages[-1] if from_stages else "none"
+                  errors.append(f"{df}: final FROM instruction must be 'FROM scratch' (got {got!r})")
+              final_stage = lines[last_from_idx + 1 :] if last_from_idx >= 0 else []
+              has_nonroot = any(
+                  re.match(r"^USER\s+65532:65532(\s|$)", ln.strip(), re.IGNORECASE)
+                  for ln in final_stage
+                  if ln.strip() and not ln.strip().startswith("#")
+              )
+              if not has_nonroot:
+                  errors.append(f"{df}: final stage must set 'USER 65532:65532'")
+
+          # 3. Validate zero em-dashes or en-dashes in tracked repo files
+          raw_paths = subprocess.check_output(
+              ["git", "ls-files", "-z", "--", "*.md", "docs", "scripts", "tests", "images", ".github", "AGENTS.md"],
+          )
+          forbidden = (
+              (b"\xe2\x80\x94", "em-dash (U+2014)"),
+              (b"\xe2\x80\x93", "en-dash (U+2013)"),
+          )
+          for p_bytes in raw_paths.split(b"\x00"):
+              if not p_bytes:
+                  continue
+              p = Path(p_bytes.decode("utf-8"))
+              if not p.is_file():
+                  continue
+              data = p.read_bytes()
+              for seq, label in forbidden:
+                  if seq in data:
+                      errors.append(f"{p}: contains forbidden {label}")
+
+          # 4. Validate workflow SHA pinning, trust boundaries, and matrix parity
+          full_sha_re = re.compile(r"^.+@[0-9a-f]{40}$")
+
+          def get_triggers(wf_obj):
+              # Ruby Psych YAML 1.1 maps unquoted `on:` key to boolean true ("true" in JSON).
+              raw = wf_obj.get("on")
+              if raw is None:
+                  raw = wf_obj.get("true")
+              if isinstance(raw, dict):
+                  return set(raw.keys())
+              if isinstance(raw, list):
+                  return set(str(x) for x in raw)
+              if isinstance(raw, str):
+                  return {raw}
+              return set()
+
+          def check_uses(node, wf_name):
+              if isinstance(node, dict):
+                  if "uses" in node and isinstance(node["uses"], str):
+                      ref = node["uses"].strip()
+                      if not full_sha_re.match(ref):
+                          errors.append(
+                              f"{wf_name}: unpinned action reference {ref!r} (must use 40-char commit SHA)"
+                          )
+                  for v in node.values():
+                      check_uses(v, wf_name)
+              elif isinstance(node, list):
+                  for item in node:
+                      check_uses(item, wf_name)
+
+          pr_names = None
+          pub_names = None
+
+          for wf_path in sorted(Path(".github/workflows").glob("*.yml")):
+              wf_json = subprocess.check_output(
+                  [
+                      "ruby",
+                      "-ryaml",
+                      "-rjson",
+                      "-e",
+                      "puts JSON.generate(YAML.load_file(ARGV[0]))",
+                      str(wf_path),
+                  ],
+                  text=True,
+              )
+              wf_obj = json.loads(wf_json)
+              check_uses(wf_obj, str(wf_path))
+
+              triggers = get_triggers(wf_obj)
+              if "pull_request_target" in triggers:
+                  errors.append(f"{wf_path}: forbidden trigger 'pull_request_target'")
+
+              if wf_path.name == "pr.yml":
+                  top_perms = wf_obj.get("permissions")
+                  if top_perms != {}:
+                      errors.append(f"{wf_path}: top-level permissions must be {{}} (got {top_perms!r})")
+                  for job_id, job in wf_obj.get("jobs", {}).items():
+                      perms = job.get("permissions")
+                      if perms != {"contents": "read"}:
+                          errors.append(
+                              f"{wf_path} job '{job_id}': permissions must be {{contents: read}} (got {perms!r})"
+                          )
+                      for step in job.get("steps", []):
+                          step_with = step.get("with") or {}
+                          if str(step_with.get("push", "")).lower() == "true":
+                              errors.append(f"{wf_path} job '{job_id}': step '{step.get('name')}' must not set push: true")
+                          if "cache-to" in step_with:
+                              errors.append(f"{wf_path} job '{job_id}': step '{step.get('name')}' must not set cache-to")
+                  pr_matrix = wf_obj["jobs"]["build-and-scan-images"]["strategy"]["matrix"]["include"]
+                  pr_names = [row.get("name") for row in pr_matrix]
+                  for row in pr_matrix:
+                      df_path = row.get("dockerfile", "")
+                      if not df_path or not Path(df_path).is_file():
+                          errors.append(f"pr.yml matrix '{row.get('name')}': missing dockerfile {df_path!r}")
+
+              if wf_path.name == "build-and-publish.yml":
+                  if "pull_request" in triggers or "pull_request_target" in triggers:
+                      errors.append(f"{wf_path}: must not trigger on pull_request or pull_request_target")
+                  pub_matrix = wf_obj["jobs"]["build"]["strategy"]["matrix"]["include"]
+                  pub_names = [row.get("name") for row in pub_matrix]
+                  for row in pub_matrix:
+                      df_path = row.get("dockerfile", "")
+                      if not df_path or not Path(df_path).is_file():
+                          errors.append(
+                              f"build-and-publish.yml matrix '{row.get('name')}': missing dockerfile {df_path!r}"
+                          )
+
+          if pr_names is None or pub_names is None:
+              errors.append("Both pr.yml and build-and-publish.yml matrices must be present")
+          elif pr_names != pub_names:
+              errors.append(f"Matrix mismatch between pr.yml ({pr_names}) and build-and-publish.yml ({pub_names})")
+
+          if errors:
+              for err in errors:
+                  print(f"ERROR: {err}")
+              raise SystemExit(1)
+
+          print("All policy checks passed.")
+          PY
+
+  build-and-scan-images:
+    name: "PR: Build, Test & Scan (${{ matrix.name }})"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: static-debian
+            image_repo: static
+            variant: debian
+            runtime: ""
+            version: ""
+            dockerfile: images/base/static/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: static-alpine
+            image_repo: static
+            variant: alpine
+            runtime: ""
+            version: ""
+            dockerfile: images/base/static/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: cc-debian
+            image_repo: cc
+            variant: debian
+            runtime: ""
+            version: ""
+            dockerfile: images/base/cc/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: cc-alpine
+            image_repo: cc
+            variant: alpine
+            runtime: ""
+            version: ""
+            dockerfile: images/base/cc/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: java-17-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "17"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: java-17-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "17"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64
+          - name: java-21-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "21"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: java-21-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "21"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: java-25-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "25"
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+          - name: java-25-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "25"
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+
+    steps:
+      - name: Harden Runner
+        if: github.event.repository.visibility == 'public'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve base and runtime image references from versions.json
+        id: resolve
+        env:
+          IMAGE_REPO: ${{ matrix.image_repo }}
+          VARIANT: ${{ matrix.variant }}
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+
+          resolve_ref() {
+            local img="$1" dig="$2"
+            if [[ -n "$dig" ]]; then
+              printf '%s@%s' "$img" "$dig"
+            else
+              printf '%s' "$img"
+            fi
+          }
+
+          base_ref="$(resolve_ref \
+            "$(jq -er --arg v "$VARIANT" '.base[$v].image' versions.json)" \
+            "$(jq -r --arg v "$VARIANT" '.base[$v].digest // ""' versions.json)")"
+
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
+
+          runtime_ref=""
+          if [[ -n "$RUNTIME" ]]; then
+            runtime_ref="$(resolve_ref \
+              "$(jq -er --arg r "$RUNTIME" --arg ver "$RUNTIME_VERSION" --arg var "$VARIANT" '.runtimes[$r][$ver][$var].image' versions.json)" \
+              "$(jq -r --arg r "$RUNTIME" --arg ver "$RUNTIME_VERSION" --arg var "$VARIANT" '.runtimes[$r][$ver][$var].digest // ""' versions.json)")"
+          fi
+
+          {
+            echo "image_name=${image_name}"
+            echo "base_ref=${base_ref}"
+            echo "runtime_ref=${runtime_ref}"
+            echo "build_args<<EOF"
+            case "$VARIANT" in
+              debian)
+                echo "DEBIAN_IMAGE=${base_ref}"
+                ;;
+              alpine)
+                echo "ALPINE_IMAGE=${base_ref}"
+                ;;
+              *)
+                echo "Error: unsupported variant '${VARIANT}'" >&2
+                exit 1
+                ;;
+            esac
+            if [[ "$RUNTIME" == "java" ]]; then
+              echo "JDK_IMAGE=${runtime_ref}"
+              echo "JAVA_VERSION=${RUNTIME_VERSION}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "base_ref=${base_ref}"
+          if [[ -n "$runtime_ref" ]]; then
+            echo "runtime_ref=${runtime_ref}"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Extract Docker metadata (OCI labels)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.resolve.outputs.image_name }}
+          tags: type=ref,event=pr,prefix=${{ matrix.name }}-
+
+      - name: Build image (linux/amd64)
+        id: build_pr
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: local/${{ matrix.name }}:pr-test
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ steps.resolve.outputs.build_args }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+
+      - name: Run smoke tests
+        id: smoke
+        env:
+          IMAGE_REF: local/${{ matrix.name }}:pr-test
+          RUNTIME: ${{ matrix.runtime }}
+          RUNTIME_VERSION: ${{ matrix.version }}
+        run: |
+          if [[ "${RUNTIME}" == "java" ]]; then
+            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}"
+          else
+            ./tests/smoke-test.sh "${IMAGE_REF}"
+          fi
+
+      - name: Scan image with Trivy
+        id: trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: local/${{ matrix.name }}:pr-test
+          format: table
+          exit-code: "1"
+          severity: CRITICAL
+          vuln-type: os,library
+
+      - name: Scan image with Grype
+        id: grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: local/${{ matrix.name }}:pr-test
+          output-format: table
+          severity-cutoff: critical
+          fail-build: true
+
+      - name: Write PR image and dual-scan summary
+        if: always() && steps.build_pr.outcome == 'success'
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
+          VARIANT: ${{ matrix.variant }}
+          PLATFORMS: ${{ matrix.platforms }}
+          IMAGE_REF: local/${{ matrix.name }}:pr-test
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          TRIVY_OUTCOME: ${{ steps.trivy.outcome }}
+          GRYPE_OUTCOME: ${{ steps.grype.outcome }}
+        run: |
+          set -euo pipefail
+          size_bytes="$(docker image inspect --format '{{.Size}}' "${IMAGE_REF}")"
+          size_mb="$(awk -v b="${size_bytes}" 'BEGIN {printf "%.2f MB", b / 1048576}')"
+          image_id="$(docker image inspect --format '{{.Id}}' "${IMAGE_REF}")"
+          {
+            echo "### PR Validation Summary: \`${MATRIX_NAME}\`"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| Image | \`${IMAGE_NAME}\` (\`${IMAGE_REF}\`) |"
+            echo "| Variant | \`${VARIANT}\` |"
+            echo "| Publish Platforms | \`${PLATFORMS}\` |"
+            echo "| Size (linux/amd64) | ${size_mb} (${size_bytes} bytes) |"
+            echo "| Local Image ID | \`${image_id}\` |"
+            echo "| Smoke Tests | \`${SMOKE_OUTCOME}\` |"
+            echo "| Trivy (CRITICAL) | \`${TRIVY_OUTCOME}\` |"
+            echo "| Grype (CRITICAL) | \`${GRYPE_OUTCOME}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  pr-gate:
+    name: PR Gate (All Checks)
+    needs:
+      - lint-dockerfiles
+      - lint-shell
+      - lint-workflows
+      - lint-workflow-security
+      - scan-repo-security
+      - validate-policy
+      - build-and-scan-images
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Verify all required PR checks succeeded
+        env:
+          RES_LINT_DOCKERFILES: ${{ needs.lint-dockerfiles.result }}
+          RES_LINT_SHELL: ${{ needs.lint-shell.result }}
+          RES_LINT_WORKFLOWS: ${{ needs.lint-workflows.result }}
+          RES_LINT_WORKFLOW_SECURITY: ${{ needs.lint-workflow-security.result }}
+          RES_SCAN_REPO_SECURITY: ${{ needs.scan-repo-security.result }}
+          RES_VALIDATE_POLICY: ${{ needs.validate-policy.result }}
+          RES_BUILD_AND_SCAN_IMAGES: ${{ needs.build-and-scan-images.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in \
+            "lint-dockerfiles:${RES_LINT_DOCKERFILES}" \
+            "lint-shell:${RES_LINT_SHELL}" \
+            "lint-workflows:${RES_LINT_WORKFLOWS}" \
+            "lint-workflow-security:${RES_LINT_WORKFLOW_SECURITY}" \
+            "scan-repo-security:${RES_SCAN_REPO_SECURITY}" \
+            "validate-policy:${RES_VALIDATE_POLICY}" \
+            "build-and-scan-images:${RES_BUILD_AND_SCAN_IMAGES}"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            echo "${job}: ${res}"
+            if [[ "${res}" != "success" ]]; then
+              failed=1
+            fi
+          done
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "One or more required PR checks did not succeed." >&2
+            exit 1
+          fi
+          echo "All required PR checks succeeded."
