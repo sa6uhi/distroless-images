@@ -1,9 +1,11 @@
-name: Build and Publish Distroless Images
+name: Build, Publish, and Release Distroless Images
 
 on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
@@ -21,6 +23,7 @@ permissions: {}
 
 env:
   REGISTRY: ghcr.io
+  TRIVY_VERSION: v0.77.0
 
 # All GitHub Actions below are pinned to major versions and kept up to date by
 # Dependabot (.github/dependabot.yml).
@@ -77,33 +80,36 @@ jobs:
         run: |
           set -euo pipefail
 
-          debian_image="$(jq -er '.debian.image' versions.json)"
-          debian_digest="$(jq -r '.debian.digest // ""' versions.json)"
-          if [[ -n "$debian_digest" ]]; then
-            debian_ref="${debian_image}@${debian_digest}"
-          else
-            debian_ref="${debian_image}"
-          fi
+          resolve_ref() {
+            local img="$1" dig="$2"
+            if [[ -n "$dig" ]]; then
+              printf '%s@%s' "$img" "$dig"
+            else
+              printf '%s' "$img"
+            fi
+          }
+
+          debian_ref="$(resolve_ref \
+            "$(jq -er '.debian.image' versions.json)" \
+            "$(jq -r '.debian.digest // ""' versions.json)")"
 
           repo_lower="${GITHUB_REPOSITORY,,}"
           image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
 
-          {
-            echo "image_name=${image_name}"
-            echo "debian_image=${debian_ref}"
-          } >> "$GITHUB_OUTPUT"
+          jdk_ref=""
+          if [[ -n "$JAVA_VERSION" ]]; then
+            jdk_ref="$(resolve_ref \
+              "$(jq -er --arg v "$JAVA_VERSION" '.java[$v].jdk_image' versions.json)" \
+              "$(jq -r --arg v "$JAVA_VERSION" '.java[$v].jdk_digest // ""' versions.json)")"
+          fi
 
           {
+            echo "image_name=${image_name}"
+            echo "debian_ref=${debian_ref}"
+            echo "jdk_ref=${jdk_ref}"
             echo "build_args<<EOF"
             echo "DEBIAN_IMAGE=${debian_ref}"
             if [[ -n "$JAVA_VERSION" ]]; then
-              jdk_image="$(jq -er --arg v "$JAVA_VERSION" '.java[$v].jdk_image' versions.json)"
-              jdk_digest="$(jq -r --arg v "$JAVA_VERSION" '.java[$v].jdk_digest // ""' versions.json)"
-              if [[ -n "$jdk_digest" ]]; then
-                jdk_ref="${jdk_image}@${jdk_digest}"
-              else
-                jdk_ref="${jdk_image}"
-              fi
               echo "JDK_IMAGE=${jdk_ref}"
               echo "JAVA_VERSION=${JAVA_VERSION}"
             fi
@@ -112,10 +118,7 @@ jobs:
 
           echo "Resolved image: ${image_name}"
           echo "DEBIAN_IMAGE=${debian_ref}"
-          if [[ -n "$JAVA_VERSION" ]]; then
-            echo "JDK_IMAGE=${jdk_ref}"
-            echo "JAVA_VERSION=${JAVA_VERSION}"
-          fi
+          [[ -n "$jdk_ref" ]] && echo "JDK_IMAGE=${jdk_ref}" || true
 
       - name: Set up QEMU
         if: github.event_name != 'pull_request'
@@ -138,9 +141,9 @@ jobs:
         with:
           images: ${{ steps.resolve.outputs.image_name }}
           tags: |
-            type=raw,value=${{ matrix.java_version }},enable=${{ matrix.java_version != '' && (github.ref_name == 'main' || github.event_name == 'schedule') }}
-            type=raw,value=latest,enable=${{ matrix.is_latest && (github.ref_name == 'main' || github.event_name == 'schedule') }}
-            type=raw,value=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}{{date 'YYYYMMDD'}},enable={{is_default_branch}}
+            type=raw,value=${{ matrix.java_version }},enable=${{ matrix.java_version != '' && github.event_name != 'pull_request' }}
+            type=raw,value=latest,enable=${{ matrix.is_latest && github.event_name != 'pull_request' }}
+            type=raw,value=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}{{date 'YYYYMMDD'}},enable=${{ github.event_name != 'pull_request' }}
             type=sha,prefix=${{ matrix.java_version != '' && format('{0}-sha-', matrix.java_version) || 'sha-' }}
             type=ref,event=pr,prefix=${{ matrix.java_version != '' && format('{0}-', matrix.java_version) || '' }}
 
@@ -171,7 +174,7 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          version: v0.77.0
+          version: ${{ env.TRIVY_VERSION }}
           image-ref: local/${{ matrix.name }}:pr-test
           format: table
           exit-code: "1"
@@ -179,9 +182,9 @@ jobs:
           vuln-type: os,library
 
       # -----------------------------------------------------------------------
-      # Main / Schedule / Dispatch flow: build & push multi-arch images with
-      # Buildx provenance and SBOM attestations, smoke-test, scan with Trivy
-      # (+ SARIF upload), generate SPDX SBOM, and sign keyless with Cosign.
+      # Publish flow (main, v* tags, schedule, workflow_dispatch):
+      # build & push multi-arch images, smoke-test, Trivy scan + SARIF,
+      # generate SPDX SBOM, sign keyless with Cosign, and stage release meta.
       # -----------------------------------------------------------------------
       - name: Build and push multi-arch image
         id: build_push
@@ -205,11 +208,10 @@ jobs:
         run: ./tests/smoke-test.sh "${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}" "${{ matrix.java_version }}"
 
       - name: Scan published image with Trivy (SARIF & CRITICAL gate)
-        id: trivy_scan
         if: github.event_name != 'pull_request'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          version: v0.77.0
+          version: ${{ env.TRIVY_VERSION }}
           image-ref: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
           format: sarif
           output: trivy-results.sarif
@@ -233,14 +235,6 @@ jobs:
           output-file: sbom-${{ matrix.name }}.spdx.json
           upload-artifact: false
 
-      - name: Upload SPDX SBOM artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
-        with:
-          name: sbom-${{ matrix.name }}
-          path: sbom-${{ matrix.name }}.spdx.json
-          retention-days: 30
-
       - name: Install Cosign
         if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@v4
@@ -251,3 +245,116 @@ jobs:
           IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
           IMAGE_DIGEST: ${{ steps.build_push.outputs.digest }}
         run: cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
+
+      - name: Stage release metadata & SBOM artifact
+        if: github.event_name != 'pull_request'
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          IMAGE_NAME: ${{ steps.resolve.outputs.image_name }}
+          IMAGE_DIGEST: ${{ steps.build_push.outputs.digest }}
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          DEBIAN_REF: ${{ steps.resolve.outputs.debian_ref }}
+          JDK_REF: ${{ steps.resolve.outputs.jdk_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp "sbom-${MATRIX_NAME}.spdx.json" release-assets/
+          jq -n \
+            --arg name "$MATRIX_NAME" \
+            --arg image "$IMAGE_NAME" \
+            --arg digest "$IMAGE_DIGEST" \
+            --arg tags "$IMAGE_TAGS" \
+            --arg debian "$DEBIAN_REF" \
+            --arg jdk "$JDK_REF" \
+            '{
+              name: $name,
+              image: $image,
+              digest: $digest,
+              tags: ($tags | split("\n") | map(select(length > 0))),
+              debian_ref: $debian,
+              jdk_ref: $jdk
+            }' > "release-assets/release-meta-${MATRIX_NAME}.json"
+
+      - name: Upload SBOM & release metadata artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-assets-${{ matrix.name }}
+          path: release-assets/
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # Release job: creates a GitHub Release with SPDX SBOMs and signed digest
+  # table on pushes to main, v* tags, or manual workflow_dispatch runs.
+  # Nightly scheduled rebuilds skip GitHub Release creation to avoid release spam.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.event_name != 'schedule' &&
+      (github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download SBOMs and release metadata
+        uses: actions/download-artifact@v7
+        with:
+          pattern: release-assets-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate release notes and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="v$(date -u +%Y.%m.%d)-${GITHUB_SHA::7}"
+          fi
+
+          {
+            echo "## Distroless Images Release \`${RELEASE_TAG}\`"
+            echo ""
+            echo "Non-root (\`65532:65532\`), \`FROM scratch\`, multi-arch (\`linux/amd64\`, \`linux/arm64\`) images signed keyless with Cosign and scanned with Trivy \`${TRIVY_VERSION}\`."
+            echo ""
+            echo "| Image | Digest | Tags |"
+            echo "| :--- | :--- | :--- |"
+            for meta in release-assets/release-meta-*.json; do
+              name="$(jq -r '.name' "$meta")"
+              image="$(jq -r '.image' "$meta")"
+              digest="$(jq -r '.digest' "$meta")"
+              tags="$(jq -r '.tags | map("`" + split(":")[1] + "`") | join(", ")' "$meta")"
+              echo "| \`${image}\` (${name}) | \`${digest}\` | ${tags} |"
+            done
+            echo ""
+            echo "### Verify with Cosign"
+            echo '```bash'
+            echo "cosign verify \\"
+            echo "  --certificate-oidc-issuer \"https://token.actions.githubusercontent.com\" \\"
+            echo "  --certificate-identity-regexp \"^https://github.com/${GITHUB_REPOSITORY}/\" \\"
+            echo "  ghcr.io/${GITHUB_REPOSITORY,,}/java:25"
+            echo '```'
+            echo ""
+            echo "SPDX SBOMs (\`sbom-*.spdx.json\`) are attached below."
+          } > release-notes.md
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/sbom-*.spdx.json --clobber
+            gh release edit "$RELEASE_TAG" --notes-file release-notes.md
+          else
+            gh release create "$RELEASE_TAG" release-assets/sbom-*.spdx.json \
+              --title "$RELEASE_TAG" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA"
+          fi
