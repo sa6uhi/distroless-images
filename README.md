@@ -1,63 +1,74 @@
 # distroless-images
 
-Transparent, auditable, non-root `FROM scratch` distroless container base images built from **Debian 13 (`trixie`)** (`glibc`) with pinned versions, zero shells, and zero package managers.
+Minimal, non-root `FROM scratch` container images built from **Debian 13 (`trixie`)** and **Alpine 3.25 (`musl`)** with zero shells and zero package managers.
 
 ---
 
-## Why This Project Exists
+## Overview
 
-Production containers rarely need `bash`, `apt-get`, `dpkg`, `curl`, or a full Linux userspace. Shipping them inflates image sizes, expands the CVE surface, and gives attackers ready-made living-off-the-land tools if an application is ever compromised.
+Production containers rarely need shells, package managers, or download tools. Removing unused binaries reduces image size and limits the attack surface.
 
-`distroless-images` provides a clean, open-source set of minimal runtime images where **every file copied into `FROM scratch` is explicit and auditable**:
+`distroless-images` copies only required files into `FROM scratch`:
 
-- **`FROM scratch` final stage**: No hidden base layers—only the exact runtime libraries, CA certificates, timezone data, and minimal `/etc` files required.
-- **Non-root by default (`65532:65532`)**: Every image runs as unprivileged user `nonroot` (`UID 65532`, `GID 65532`).
-- **Zero shell & zero package manager**: No `/bin/sh`, `/bin/bash`, `apt-get`, `dpkg`, `curl`, or `wget`.
-- **Pinned versions**: Upstream runtimes and base digests are explicitly pinned and refreshed via automated PRs.
-- **Scanner-friendly**: Preserves `/var/lib/dpkg/status.d` metadata so Trivy, Grype, and Syft report accurate vulnerability and SBOM results.
+- **`FROM scratch` final stage**: Only required shared libraries, CA certificates, timezone data, and minimal `/etc` files exist.
+- **Non-root user (`65532:65532`)**: Every image runs as `nonroot` (`UID 65532`, `GID 65532`).
+- **Zero shells and package managers**: Images exclude `/bin/sh`, `/bin/ash`, `/bin/busybox`, `/bin/bash`, `apk`, `apt-get`, `dpkg`, `curl`, and `wget`.
+- **Pinned upstream digests**: [`versions.json`](versions.json) pins base OS and JDK digests and receives daily update pull requests.
+- **Scanner metadata**: Debian images include `/var/lib/dpkg/status.d` entries. Alpine images include a filtered `/lib/apk/db/installed` database.
+
+Read the [Architecture Guide](docs/ARCHITECTURE.md) for layout and build internals.
 
 ---
 
 ## Available Images
 
-All images are assembled from **Debian 13 (`trixie`)** packages and run as non-root `65532:65532`.
+All 10 images default to `USER 65532:65532`. Replace `<owner>` with the repository owner or your registry namespace.
 
-| Image | Dockerfile | Contents | Default User | Status |
+| Image Tag (GHCR) | OS Variant | Platforms | Dockerfile | Contents |
 | :--- | :--- | :--- | :--- | :--- |
-| `base/static` | [`images/base/static/Dockerfile`](images/base/static/Dockerfile) | Debian 13 (`trixie`) `ca-certificates`, `tzdata`, `/etc/passwd`, `/etc/group`, `/tmp` | `65532:65532` | Available |
-| `base/cc` | [`images/base/cc/Dockerfile`](images/base/cc/Dockerfile) | `base/static` + Debian 13 (`trixie`) `glibc`, `libgcc`, `libstdc++`, `zlib` | `65532:65532` | Available |
-| `java:17` (LTS) | [`images/java/Dockerfile`](images/java/Dockerfile) | `base/cc` + custom `jlink` Eclipse Temurin JRE 17 (`JAVA_HOME=/opt/java/jre`) | `65532:65532` | Available |
-| `java:21` (LTS) | [`images/java/Dockerfile`](images/java/Dockerfile) | `base/cc` + custom `jlink` Eclipse Temurin JRE 21 (`JAVA_HOME=/opt/java/jre`) | `65532:65532` | Available |
-| `java:25` (LTS) | [`images/java/Dockerfile`](images/java/Dockerfile) | `base/cc` + custom `jlink` Eclipse Temurin JRE 25 (`JAVA_HOME=/opt/java/jre`) | `65532:65532` | Available |
+| `ghcr.io/<owner>/distroless-images/static:latest` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/static/debian/Dockerfile`](images/base/static/debian/Dockerfile) | `ca-certificates`, `tzdata`, `/etc/{passwd,group,nsswitch.conf,os-release}`, `/tmp`, `/var/lib/dpkg/status.d` |
+| `ghcr.io/<owner>/distroless-images/static:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/static/alpine/Dockerfile`](images/base/static/alpine/Dockerfile) | `ca-certificates-bundle`, `tzdata`, `/etc/{passwd,group,alpine-release,os-release}`, `/tmp`, `/lib/apk/db/installed` |
+| `ghcr.io/<owner>/distroless-images/cc:latest` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/debian/Dockerfile`](images/base/cc/debian/Dockerfile) | `static:latest`, `libc6` (`glibc`), `libgcc-s1`, `libstdc++6`, `zlib1g`, dynamic linker |
+| `ghcr.io/<owner>/distroless-images/cc:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/alpine/Dockerfile`](images/base/cc/alpine/Dockerfile) | `static:alpine`, `musl`, `libgcc`, `libstdc++`, `zlib` |
+| `ghcr.io/<owner>/distroless-images/java:25` (`latest`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:25-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:21` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:21-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:17` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:17-alpine` | Alpine 3.25 (`musl`) | `linux/amd64` only | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
+
+> **Note (`java:17-alpine`):** Upstream `eclipse-temurin:17-jdk-alpine` supports `linux/amd64` only. The other 9 images publish both `linux/amd64` and `linux/arm64`.
 
 ### Roadmap
 
-- `go` — Static Go runtime image (built on `base/static`)
-- `node` — Minimal Node.js LTS runtime (built on `base/cc`)
-- `python` — Minimal Python runtime (built on `base/cc`)
-- `rust` — Static & `glibc` Rust runtime images (built on `base/static` and `base/cc`)
+Planned runtimes follow the multi-variant layout (`images/<runtime>/{debian,alpine}/Dockerfile`):
+
+- `go`: Static and CGO Go runtime images (`base/static` and `base/cc`)
+- `node`: Minimal Node.js LTS runtime images (`base/cc`)
+- `python`: Minimal Python runtime images (`base/cc`)
+- `rust`: Static and dynamically linked Rust runtime images (`base/static` and `base/cc`)
 
 ---
 
-## Why Debian 13 (`trixie` / `glibc`) Over Alpine (`musl`) for Java?
+## Debian (`glibc`) vs. Alpine (`musl`)
 
-While Alpine Linux is popular for small containers, **`glibc` (Debian 13 `trixie`) is strongly preferred for production JVM workloads**:
+Use **Debian (`glibc`)** by default for JVM services and dynamically linked applications. Use **Alpine (`musl`)** for static binaries (`static:alpine`) or workloads tested on `musl`.
 
-1. **Official JVM & JNI compatibility**: OpenJDK / Eclipse Temurin is primarily developed, tested, and tuned against `glibc`. Native libraries (Netty epoll, RocksDB, Snappy, Zstd, gRPC, Protobuf, AWS CRT) ship prebuilt `glibc` binaries that frequently fail or require recompilation on `musl`.
-2. **Allocator & threading performance**: `musl`'s `malloc` and smaller default thread stack sizes have historically caused subtle performance regressions and `StackOverflowError` / segfault issues under high-concurrency JVM workloads.
-3. **DNS resolver behavior**: `musl` differs from `glibc` in `ndots`, search-domain handling, and TCP fallback, which can cause unexpected DNS latency or failures in Kubernetes clusters.
-4. **Minimal size without `musl`**: Because we build `FROM scratch` and copy only the exact `glibc` shared libraries and a trimmed `jlink` JRE, we achieve Alpine-class image sizes without sacrificing `glibc` compatibility.
+| Factor | Debian 13 (`trixie` / `glibc`) | Alpine 3.25 (`musl`) |
+| :--- | :--- | :--- |
+| **Native and JNI libraries** | Works with prebuilt `glibc` libraries (Netty `epoll`, BoringSSL, RocksDB, Snappy, Zstd, gRPC). | Prebuilt `glibc` JNI libraries often fail without `musl` builds or recompilation. |
+| **JVM allocator and threading** | Uses standard `glibc` allocator and thread stack sizes tuned for server JVMs. | `musl` `malloc` and smaller default thread stacks can degrade performance under high concurrency. |
+| **Kubernetes DNS** | Uses standard `glibc` `ndots`, sequential search domains, and TCP fallback. | `musl` sends parallel DNS search queries and handles `ndots` differently in Kubernetes. |
+| **Image size** | Small (`FROM scratch` with required `glibc` libraries and trimmed `jlink` JRE). | Smallest (`musl` C library has a smaller footprint than `glibc`). |
+| **CVE scanning** | Debian Security Tracker tracks both fixed and unfixed CVEs in `/var/lib/dpkg/status.d`. | Alpine `secfixes` records fixed CVEs; unpatched upstream CVEs may not appear in scans. |
 
 ---
 
-## Quickstart
+## Quickstarts
 
-Use a **multi-stage `Dockerfile`** to compile and package your fat JAR in an official Maven or Gradle builder image, then copy **only the resulting JAR** into our distroless Java 25 runtime image.
+Use multi-stage builds for all applications. Keep Maven, Gradle, the Go compiler, full JDKs, and shells in the builder stage only. Keeping build tools out of runtime images reduces image size, removes build-tool CVEs, and limits post-compromise risk.
 
-> **Why aren't Maven or Gradle included in our distroless images?**
-> Build tools (Maven, Gradle, `javac`, full JDKs, shells, and dependency downloaders) belong strictly in the **build stage**, never in a production runtime image. Shipping them in production bloats image size by hundreds of megabytes, pulls in unnecessary CVEs from build plugins and transitive tools, and gives an attacker compilers, shells, and network fetchers if the container is compromised. Multi-stage builds give you full build ergonomics at compile time and a tiny, locked-down runtime at deploy time.
-
-### Maven (Multi-Stage)
+### Java 25 (Maven)
 
 ```dockerfile
 # syntax=docker/dockerfile:1
@@ -73,6 +84,7 @@ COPY src src
 RUN mvn -B package -DskipTests
 
 # --- Runtime stage (distroless) ---
+# Replace :25 with :25-alpine to use the Alpine (musl) variant
 FROM ghcr.io/<owner>/distroless-images/java:25
 
 WORKDIR /app
@@ -80,11 +92,11 @@ COPY --from=builder --chown=65532:65532 /src/target/app.jar /app/app.jar
 
 EXPOSE 8080
 
-# ENTRYPOINT is already ["java"] and USER is 65532:65532
+# ENTRYPOINT is ["java"] and USER is 65532:65532
 CMD ["-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
 ```
 
-### Gradle (Multi-Stage)
+### Java 25 (Gradle)
 
 ```dockerfile
 # syntax=docker/dockerfile:1
@@ -107,61 +119,98 @@ COPY --from=builder --chown=65532:65532 /src/build/libs/app.jar /app/app.jar
 
 EXPOSE 8080
 
-# ENTRYPOINT is already ["java"] and USER is 65532:65532
+# ENTRYPOINT is ["java"] and USER is 65532:65532
 CMD ["-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
 ```
 
-> **Note:** Replace `<owner>` with the repository owner or your own registry namespace if self-hosting (or swap `:25` for `:21` or `:17` to match your target LTS release). Because the image has no shell, always use the JSON exec form for `CMD` / `ENTRYPOINT`.
+### Go Static Binary (`CGO_ENABLED=0`)
+
+```dockerfile
+# syntax=docker/dockerfile:1
+
+# --- Build stage ---
+FROM golang:1 AS builder
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+
+# --- Runtime stage (distroless) ---
+# Replace :latest with :alpine to use the Alpine variant
+FROM ghcr.io/<owner>/distroless-images/static:latest
+
+COPY --from=builder --chown=65532:65532 /out/server /server
+
+EXPOSE 8080
+
+# USER is 65532:65532; always use JSON exec form because no shell exists
+ENTRYPOINT ["/server"]
+```
+
+Replace `<owner>` with the repository owner or your registry namespace. Use `:21`, `:21-alpine`, `:17`, or `:17-alpine` to target earlier Java LTS versions.
 
 ---
 
-## Security & Supply Chain Guarantees
+## Security and Cosign Verification
 
-- **Non-root execution**: Hardcoded `USER 65532:65532` (`nonroot:nonroot`). Root filesystem `/` is not writable by the runtime user; `/tmp` is writable for temporary files.
-- **Accurate vulnerability scanning**: Package metadata is preserved in `/var/lib/dpkg/status.d` so scanners like **Trivy**, **Grype**, and **Syft** accurately identify every Debian 13 (`trixie`) package version included in the image.
-- **Nightly rebuilds**: Images are rebuilt nightly to pick up upstream Debian 13 (`trixie`) security patches quickly.
-- **Automated dependency updates**: Upstream JDK and base image updates are tracked and proposed via automated pull requests.
-- **Keyless signing with Cosign**: Published images are signed via Sigstore Cosign keyless OIDC signing tied to GitHub Actions provenance.
-- **SPDX SBOMs**: Every published image includes an attached SPDX Software Bill of Materials (SBOM) for full supply-chain visibility.
+- **Non-root user**: Images enforce `USER 65532:65532`. Root `/` is read-only; `/tmp` (`1777`) and `/home/nonroot` are writable.
+- **Automated updates**: Daily workflows refresh upstream digests (`01:30 UTC`) and rebuild all images (`03:00 UTC`).
+- **SBOMs and scans**: CI scans images with Trivy (`CRITICAL` gate) and attaches SPDX SBOMs (`sbom-*.spdx.json`) to GitHub Releases.
+- **Keyless signatures**: CI signs published image digests with Sigstore Cosign keyless OIDC.
 
----
-
-## Verifying Image Signatures
-
-Verify published images with [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) before deploying:
+Install [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and verify signatures before deployment:
 
 ```bash
+# Verify Debian default Java 25 image
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
   ghcr.io/<owner>/distroless-images/java:25
+
+# Verify Alpine Java 25 image
+cosign verify \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
+  ghcr.io/<owner>/distroless-images/java:25-alpine
 ```
 
 ---
 
-## Local Build & Test
+## Local Build and Test
 
-Build and run the full smoke test suite locally using the `Makefile`:
+Run `Makefile` targets to build local `local/distroless/*` images and execute smoke tests:
 
 ```bash
-# Build Java 25 distroless image and run smoke tests (also supports java-21 and java-17)
-make build-java-25 && make test
+# Build all 10 Debian and Alpine images and run all smoke tests
+make build-all && make test
+
+# Build all Alpine images (static:alpine, cc:alpine, java:{17,21,25}-alpine)
+make build-alpine
+
+# Build Java 25 Alpine only
+make build-java-25-alpine
 ```
 
-You can also invoke the smoke test runner directly against any locally built image:
+Run `./tests/smoke-test.sh` directly against any local image tag:
 
 ```bash
-# Test a Java image (inspect config, verify no shells/pkg managers, run Java runtime checks)
+# Test Java images (config, zero forbidden binaries, Java runtime checks)
 ./tests/smoke-test.sh local/distroless/java:25 25
+./tests/smoke-test.sh local/distroless/java:25-alpine 25
 
-# Test a base image (inspect config & verify no shells/pkg managers)
+# Test base images (config and zero forbidden binaries)
 ./tests/smoke-test.sh local/distroless/static:latest
+./tests/smoke-test.sh local/distroless/static:alpine
 ```
 
 ---
 
-## Contributing & Security
+## Further Reading
 
-- Found a security issue? Please review [SECURITY.md](SECURITY.md) for private disclosure instructions.
-- Want to contribute a new runtime or improvement? See [CONTRIBUTING.md](CONTRIBUTING.md).
-- Licensed under the [Apache License 2.0](LICENSE).
+- Architecture and CI/CD details: [Architecture Guide](docs/ARCHITECTURE.md)
+- Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Vulnerability reporting: [SECURITY.md](SECURITY.md)
+- License: [Apache License 2.0](LICENSE)
