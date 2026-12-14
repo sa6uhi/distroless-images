@@ -1,6 +1,6 @@
 # Architecture Guide
 
-This guide explains the repository layout, rootfs assembly, JRE build process, platform matrix, tagging policy, and CI/CD loops for `distroless-images`.
+This guide explains the repository layout, rootfs assembly, JRE build process, platform matrix, tagging policy, and CI/CD workflows for `distroless-images`. See [AGENTS.md](../AGENTS.md) for mandatory contributor rules.
 
 ---
 
@@ -31,14 +31,15 @@ distroless-images/
 │   └── java/SmokeTest.java            # Offline Java, UID, filesystem, tzdata, and CA checks
 ├── docs/
 │   └── ARCHITECTURE.md
+├── AGENTS.md                          # Agent and contributor invariants
 ├── versions.json                      # Pinned upstream base and runtime image digests
 ├── Makefile                           # Local build and test targets
 └── .github/
-    ├── dependabot.yml                 # Weekly grouped GitHub Actions updates
+    ├── dependabot.yml                 # Weekly grouped GitHub Actions updates (7-day cooldown)
     └── workflows/
         ├── auto-update.yml            # Daily digest update PR workflow (01:30 UTC)
-        ├── build-and-publish.yml      # Image builds, smoke tests, signing, and releases
-        ├── pr-checks.yml              # Hadolint, ShellCheck, actionlint, zizmor, Trivy, policy
+        ├── build-and-publish.yml      # Trusted build, sign, and release workflow
+        ├── pr.yml                     # Untrusted read-only PR validation and security scans
         └── scorecard.yml              # OpenSSF Scorecard security audit
 ```
 
@@ -122,15 +123,15 @@ CI publishes all images under `ghcr.io/<owner>/distroless-images/<image>`:
 
 ### CI/CD Automation Loops
 
-Four automated loops enforce code hygiene, updates, provenance, and security auditing:
+Four automated loops enforce security gates, updates, provenance, and continuous auditing:
 
-1. **Pull request lint and policy checks (`.github/workflows/pr-checks.yml`)**: Runs `hadolint`, `shellcheck -S warning`, `actionlint`, `zizmor`, and Trivy repository scans. It also validates `versions.json` digests, `FROM scratch`, `USER 65532:65532`, zero long dashes, matrix paths, and 40-character SHA action pinning.
-2. **Pull request image gate (`.github/workflows/build-and-publish.yml`)**: Builds each matrix image for `linux/amd64`. It runs the 5-stage `./tests/smoke-test.sh` suite and fails on Trivy `CRITICAL` findings.
-3. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`).
-4. **Nightly rebuilds (`03:00 UTC`), releases, and continuous audit (`.github/workflows/build-and-publish.yml`, `.github/workflows/scorecard.yml`)**:
-   - **Scheduled rebuilds (`03:00 UTC`)**: Build and push target architectures, then pull each digest for `./tests/smoke-test.sh`. Scan with Trivy (`CRITICAL` gate and SARIF upload) and generate SPDX SBOMs. Attach GitHub SLSA Build Provenance, sign with Cosign OIDC, and attach Cosign SPDX SBOM attestations. Scheduled runs skip GitHub Release creation.
-   - **Main pushes, `v*` tags, and manual runs**: Execute the publish workflow. Then run the `release` job to publish a GitHub Release with `sbom-*.spdx.json` files and signed digests.
-   - **OpenSSF Scorecard (`.github/workflows/scorecard.yml`)**: Runs continuous security checks weekly (`Monday 05:15 UTC`) and on pushes to `main`. It uploads SARIF results to GitHub Security.
+1. **Untrusted PR validation (`.github/workflows/pr.yml`, `PR Validation & Security Scans`)**: Runs with `contents: read` only and read-only cache (`cache-from`, no `cache-to`). Runs `hadolint`, `shellcheck -S warning`, `actionlint`, `zizmor`, Trivy repo scans, and policy checks. Builds images for `linux/amd64`, runs `./tests/smoke-test.sh`, and runs dual CVE scans (Trivy and Grype). Exposes `PR Gate (All Checks)`, which `main` branch protection requires.
+2. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`) with a 7-day `cooldown`.
+3. **Trusted build, sign, and release (`.github/workflows/build-and-publish.yml`, `Build, Sign, and Release Images`)**: Runs only on `main`, `v*` tags, `schedule` (`03:00 UTC`), and `workflow_dispatch`.
+   - **Build, test, and dual scan**: Builds target architectures, pulls each digest for `./tests/smoke-test.sh`, and runs both Trivy and Grype CVE scans.
+   - **Provenance and signing**: Generates SPDX SBOMs, attaches GitHub SLSA Build Provenance, signs with Cosign OIDC, and attaches Cosign SPDX SBOM attestations.
+   - **Releases**: Publishes GitHub Releases with `sbom-*.spdx.json` files on `main`, `v*` tags, and manual runs. Scheduled runs skip release creation.
+4. **Supply-chain controls and audit (`.github/workflows/scorecard.yml`, `harden-runner`)**: Workflows verify SHA-256 checksums for downloaded CI tools and configure `harden-runner` (active when public). OpenSSF Scorecard runs weekly (`Monday 05:15 UTC`) and on pushes to `main`.
 
 ### Runtime Hardening Suite (`tests/smoke-test.sh`)
 

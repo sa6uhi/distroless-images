@@ -158,9 +158,10 @@ Replace `<owner>` with the repository owner or your registry namespace. Use `:21
 ## Security and Supply-Chain Verification
 
 - **Runtime hardening**: Images enforce `USER 65532:65532`, zero SUID/SGID files, and zero world-writable files outside `/tmp`. Java tests pass under `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true`.
-- **Pull request gates**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, Trivy repo scans, and policy enforcement.
-- **SHA-pinned workflows**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups updates weekly (`Monday 04:00 UTC`).
-- **Continuous audit**: OpenSSF Scorecard (`scorecard.yml`) analyzes repository security weekly and on pushes to `main`.
+- **Split PR and publish workflows**: `.github/workflows/pr.yml` (`PR Validation & Security Scans`) runs read-only PR checks with read-only cache (`cache-from`). `.github/workflows/build-and-publish.yml` (`Build, Sign, and Release Images`) runs on trusted events only.
+- **PR gates and dual CVE scans**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, policy checks, and SHA-256 verified CI tools. Images pass dual CVE scans with both Trivy and Grype.
+- **Branch protection and SHA pinning**: Branch `main` requires `PR Gate (All Checks)`. Every action pins a 40-character commit SHA, with a 7-day Dependabot `cooldown`.
+- **Runtime monitoring and audit**: Workflows include `harden-runner` (active when public) and OpenSSF Scorecard (`scorecard.yml`).
 - **Provenance and SBOMs**: CI generates GitHub SLSA Build Provenance, Cosign keyless signatures, and Cosign SPDX SBOM attestations.
 
 Verify image signatures, SPDX SBOM attestations, and SLSA provenance before deployment:
@@ -223,6 +224,7 @@ Run `./tests/smoke-test.sh` directly against any local image tag:
 
 ## Further Reading
 
+- Agent and contributor rules: [AGENTS.md](AGENTS.md)
 - Architecture and CI/CD details: [Architecture Guide](docs/ARCHITECTURE.md)
 - Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Vulnerability reporting: [SECURITY.md](SECURITY.md)

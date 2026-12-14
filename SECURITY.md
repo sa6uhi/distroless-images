@@ -30,10 +30,14 @@ Older non-LTS tags and unmaintained branches do not receive security updates.
 - **Least privilege and PSS**: Images enforce `USER 65532:65532`. Java runtime tests pass under Kubernetes `restricted` Pod Security Standard flags (`--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`).
 - **Debian scanner metadata**: Debian images write per-package stanzas to `/var/lib/dpkg/status.d/<pkg>`. Smoke tests check `base-files`, `ca-certificates`, and `tzdata` entries.
 - **Alpine scanner metadata**: Alpine images write a filtered `/lib/apk/db/installed` database with `/etc/alpine-release` and `/etc/os-release`. Smoke tests confirm `busybox` and `apk-tools` are absent.
-- **Pull request and policy gates**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, Trivy repository misconfiguration and secret scans, and policy checks.
-- **SHA-pinned CI dependencies**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups action updates weekly (`Monday 04:00 UTC`).
-- **Continuous audit and patching**: OpenSSF Scorecard (`scorecard.yml`) audits repository posture continuously. Daily workflows refresh digests (`01:30 UTC`) and rebuild images (`03:00 UTC`).
+- **Split PR and publish workflows**: `.github/workflows/pr.yml` (`PR Validation & Security Scans`) runs read-only PR checks with read-only cache (`cache-from`) and `PR Gate (All Checks)`. `.github/workflows/build-and-publish.yml` (`Build, Sign, and Release Images`) runs on trusted events only.
+- **Dual CVE scans and tool checksums**: CI runs both Trivy and Grype image scans (`CRITICAL` gate) plus Trivy repo scans. Workflows verify SHA-256 checksums for downloaded CI tools.
+- **Pull request hygiene**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, and policy enforcement. Branch protection on `main` requires `PR Gate (All Checks)`.
+- **SHA-pinned CI dependencies**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups weekly updates with a 7-day `cooldown`.
+- **Runtime monitoring and audit**: Workflows configure `harden-runner` (active when public) and OpenSSF Scorecard (`scorecard.yml`). Daily workflows refresh digests (`01:30 UTC`) and rebuild images (`03:00 UTC`).
 - **Cryptographic provenance**: CI generates GitHub SLSA Build Provenance (`gh attestation verify`), Cosign keyless signatures (`cosign verify`), and Cosign SPDX SBOM attestations (`cosign verify-attestation --type spdxjson`).
+
+See [AGENTS.md](AGENTS.md) for the full list of security and workflow invariants.
 
 > **Note on Alpine `secfixes` vs. Debian CVE Tracker:**
 > Debian's security tracker tracks both fixed and unfixed CVEs against `/var/lib/dpkg/status.d`. Alpine's `secfixes` feed primarily records CVEs fixed in Alpine package updates. Unpatched upstream CVEs without a `secfixes` entry usually do not appear when scanning `/lib/apk/db/installed`. Treat a zero-CVE Alpine scan as no missing Alpine fixes, not proof of zero unpatched upstream CVEs.

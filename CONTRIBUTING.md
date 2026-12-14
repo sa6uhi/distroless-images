@@ -15,7 +15,7 @@ Every image in this repository must follow six rules:
 5. **Scanner metadata**: Preserve `/var/lib/dpkg/status.d` for Debian packages. Write a filtered `/lib/apk/db/installed` for shipped Alpine packages only (never `busybox` or `apk-tools`).
 6. **Pinned inputs**: Pin upstream base and runtime image digests explicitly in `versions.json`.
 
-Read the [Architecture Guide](docs/ARCHITECTURE.md) for layout and build script details.
+Read [AGENTS.md](AGENTS.md) and the [Architecture Guide](docs/ARCHITECTURE.md) for full rules and build details.
 
 ---
 
@@ -62,13 +62,15 @@ Run the smoke test script directly against any locally built image:
 
 1. Fork the repository and create a feature branch from `main`.
 2. Keep each pull request focused on one change.
-3. Add or update smoke tests under `tests/` when changing Dockerfiles or adding runtimes.
-4. Update `README.md`, `SECURITY.md`, and `docs/ARCHITECTURE.md` when adding or changing supported image tracks.
-5. Verify that all smoke checks pass before opening a pull request:
-   - `USER` equals `65532:65532`.
+3. Never push directly to `main`. Branch protection requires `PR Gate (All Checks)` from `.github/workflows/pr.yml`.
+4. Add or update smoke tests under `tests/` when changing Dockerfiles or adding runtimes.
+5. Update `README.md`, `SECURITY.md`, and `docs/ARCHITECTURE.md` in ASD-STE100 without long dashes.
+6. Verify that all checks pass before opening a pull request:
+   - `USER` equals `65532:65532`, zero SUID/SGID files, and zero world-writable files outside `/tmp`.
    - Zero forbidden Debian or Alpine binaries exist.
-   - Runtime checks (`tzdata`, `ca-certificates`, `/tmp` writability, `/` immutability) pass.
-6. Write clear commit messages and pull request descriptions that explain why the change is necessary.
+   - Runtime checks (`tzdata`, `ca-certificates`, `/tmp` writability, `/` immutability) pass under Kubernetes `restricted` PSS flags.
+   - `hadolint`, `shellcheck`, `actionlint`, `zizmor`, and dual CVE scans (Trivy and Grype) report no blocking errors.
+7. Write clear commit messages and pull request descriptions that explain why the change is necessary.
 
 ---
 
