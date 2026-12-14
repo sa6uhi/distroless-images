@@ -237,7 +237,7 @@ jobs:
 
       - name: Install Cosign
         if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign published image digest (keyless OIDC)
         if: github.event_name != 'pull_request'
