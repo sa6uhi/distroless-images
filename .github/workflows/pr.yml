@@ -503,6 +503,9 @@ jobs:
         with:
           images: ${{ steps.resolve.outputs.image_name }}
           tags: type=ref,event=pr,prefix=${{ matrix.name }}-
+          labels: |
+            org.opencontainers.image.title=distroless-${{ matrix.image_repo }}
+            org.opencontainers.image.licenses=Apache-2.0
 
       - name: Build image (linux/amd64)
         id: build_pr

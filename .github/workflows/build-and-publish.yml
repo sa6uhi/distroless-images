@@ -227,12 +227,17 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ matrix.is_latest }}
             type=raw,value=${{ matrix.variant }},enable=${{ matrix.is_variant_latest }}
+            type=raw,value=debian13,enable=${{ matrix.variant == 'debian' && matrix.is_variant_latest }}
             type=raw,value=${{ matrix.version }},enable=${{ matrix.version != '' && matrix.variant == 'debian' }}
             type=raw,value=${{ matrix.version != '' && format('{0}-{1}', matrix.version, matrix.variant) || '' }},enable=${{ matrix.version != '' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-debian13', matrix.version) || '' }},enable=${{ matrix.version != '' && matrix.variant == 'debian' }}
             type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}{{date 'YYYYMMDD'}},enable=${{ matrix.variant == 'debian' }}
             type=sha,prefix=${{ matrix.version != '' && format('{0}-sha-', matrix.version) || 'sha-' }},enable=${{ matrix.variant == 'debian' }}
             type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}${{ matrix.variant }}-{{date 'YYYYMMDD'}}
             type=sha,prefix=${{ matrix.version != '' && format('{0}-{1}-sha-', matrix.version, matrix.variant) || format('{0}-sha-', matrix.variant) }}
+          labels: |
+            org.opencontainers.image.title=distroless-${{ matrix.image_repo }}
+            org.opencontainers.image.licenses=Apache-2.0
 
       - name: Build and push image
         id: build_push
