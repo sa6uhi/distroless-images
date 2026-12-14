@@ -23,14 +23,17 @@ Older non-LTS tags and unmaintained branches do not receive security updates.
 
 ## Security Architecture
 
-`distroless-images` enforces minimal runtime contents and verifiable supply-chain metadata:
+`distroless-images` enforces runtime hardening, strict CI controls, and verifiable supply-chain provenance:
 
 - **Minimal attack surface**: Final stages build `FROM scratch` without shells (`/bin/sh`, `/bin/ash`, `/bin/busybox`, `/bin/bash`), package managers (`apt-get`, `dpkg`, `apk`), or download tools (`curl`, `wget`).
-- **Least privilege**: All images enforce `USER 65532:65532` (`nonroot:nonroot`).
-- **Debian scanner metadata**: Debian images write per-package stanzas to `/var/lib/dpkg/status.d/<pkg>`. Trivy, Grype, and Syft read this directory without `dpkg` present.
-- **Alpine scanner metadata**: Alpine images write a filtered `/lib/apk/db/installed` database alongside `/etc/alpine-release` and `/etc/os-release`. The filtered database contains only actually shipped packages and never lists `busybox` or `apk-tools`.
-- **Automated patching**: Nightly rebuilds (`03:00 UTC`) pull upstream Debian and Alpine package fixes. Daily pull requests (`01:30 UTC`) refresh pinned digests in `versions.json`.
-- **Cryptographic provenance**: CI signs published digests with Sigstore Cosign keyless OIDC and attaches SPDX SBOMs (`sbom-*.spdx.json`).
+- **Filesystem hardening**: Smoke tests verify zero SUID/SGID files and zero world-writable files outside `/tmp`.
+- **Least privilege and PSS**: Images enforce `USER 65532:65532`. Java runtime tests pass under Kubernetes `restricted` Pod Security Standard flags (`--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`).
+- **Debian scanner metadata**: Debian images write per-package stanzas to `/var/lib/dpkg/status.d/<pkg>`. Smoke tests check `base-files`, `ca-certificates`, and `tzdata` entries.
+- **Alpine scanner metadata**: Alpine images write a filtered `/lib/apk/db/installed` database with `/etc/alpine-release` and `/etc/os-release`. Smoke tests confirm `busybox` and `apk-tools` are absent.
+- **Pull request and policy gates**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, Trivy repository misconfiguration and secret scans, and policy checks.
+- **SHA-pinned CI dependencies**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups action updates weekly (`Monday 04:00 UTC`).
+- **Continuous audit and patching**: OpenSSF Scorecard (`scorecard.yml`) audits repository posture continuously. Daily workflows refresh digests (`01:30 UTC`) and rebuild images (`03:00 UTC`).
+- **Cryptographic provenance**: CI generates GitHub SLSA Build Provenance (`gh attestation verify`), Cosign keyless signatures (`cosign verify`), and Cosign SPDX SBOM attestations (`cosign verify-attestation --type spdxjson`).
 
 > **Note on Alpine `secfixes` vs. Debian CVE Tracker:**
 > Debian's security tracker tracks both fixed and unfixed CVEs against `/var/lib/dpkg/status.d`. Alpine's `secfixes` feed primarily records CVEs fixed in Alpine package updates. Unpatched upstream CVEs without a `secfixes` entry usually do not appear when scanning `/lib/apk/db/installed`. Treat a zero-CVE Alpine scan as no missing Alpine fixes, not proof of zero unpatched upstream CVEs.

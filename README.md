@@ -11,8 +11,9 @@ Production containers rarely need shells, package managers, or download tools. R
 `distroless-images` copies only required files into `FROM scratch`:
 
 - **`FROM scratch` final stage**: Only required shared libraries, CA certificates, timezone data, and minimal `/etc` files exist.
-- **Non-root user (`65532:65532`)**: Every image runs as `nonroot` (`UID 65532`, `GID 65532`).
+- **Non-root user (`65532:65532`)**: Every image runs as `nonroot` (`UID 65532`, `GID 65532`) with zero SUID/SGID files.
 - **Zero shells and package managers**: Images exclude `/bin/sh`, `/bin/ash`, `/bin/busybox`, `/bin/bash`, `apk`, `apt-get`, `dpkg`, `curl`, and `wget`.
+- **Kubernetes `restricted` PSS ready**: Smoke tests verify read-only root, dropped capabilities, and `no-new-privileges`.
 - **Pinned upstream digests**: [`versions.json`](versions.json) pins base OS and JDK digests and receives daily update pull requests.
 - **Scanner metadata**: Debian images include `/var/lib/dpkg/status.d` entries. Alpine images include a filtered `/lib/apk/db/installed` database.
 
@@ -154,27 +155,39 @@ Replace `<owner>` with the repository owner or your registry namespace. Use `:21
 
 ---
 
-## Security and Cosign Verification
+## Security and Supply-Chain Verification
 
-- **Non-root user**: Images enforce `USER 65532:65532`. Root `/` is read-only; `/tmp` (`1777`) and `/home/nonroot` are writable.
-- **Automated updates**: Daily workflows refresh upstream digests (`01:30 UTC`) and rebuild all images (`03:00 UTC`).
-- **SBOMs and scans**: CI scans images with Trivy (`CRITICAL` gate) and attaches SPDX SBOMs (`sbom-*.spdx.json`) to GitHub Releases.
-- **Keyless signatures**: CI signs published image digests with Sigstore Cosign keyless OIDC.
+- **Runtime hardening**: Images enforce `USER 65532:65532`, zero SUID/SGID files, and zero world-writable files outside `/tmp`. Java tests pass under `--read-only --cap-drop=ALL --security-opt=no-new-privileges:true`.
+- **Pull request gates**: CI runs `hadolint`, `shellcheck`, `actionlint`, `zizmor`, Trivy repo scans, and policy enforcement.
+- **SHA-pinned workflows**: Every GitHub Action pins a 40-character commit SHA. Dependabot groups updates weekly (`Monday 04:00 UTC`).
+- **Continuous audit**: OpenSSF Scorecard (`scorecard.yml`) analyzes repository security weekly and on pushes to `main`.
+- **Provenance and SBOMs**: CI generates GitHub SLSA Build Provenance, Cosign keyless signatures, and Cosign SPDX SBOM attestations.
 
-Install [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and verify signatures before deployment:
+Verify image signatures, SPDX SBOM attestations, and SLSA provenance before deployment:
 
 ```bash
-# Verify Debian default Java 25 image
+# Verify Cosign keyless signature (Debian default and Alpine)
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
   ghcr.io/<owner>/distroless-images/java:25
 
-# Verify Alpine Java 25 image
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
   ghcr.io/<owner>/distroless-images/java:25-alpine
+
+# Verify Cosign SPDX SBOM attestation
+cosign verify-attestation \
+  --type spdxjson \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
+  ghcr.io/<owner>/distroless-images/java:25
+
+# Verify GitHub SLSA Build Provenance
+gh attestation verify \
+  oci://ghcr.io/<owner>/distroless-images/java:25 \
+  --repo <owner>/distroless-images
 ```
 
 ---

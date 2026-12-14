@@ -27,15 +27,19 @@ distroless-images/
 │   ├── build-jre.sh                   # POSIX sh jlink JRE builder (Java 17/21/25)
 │   └── update-versions.sh             # Upstream digest resolver for versions.json
 ├── tests/
-│   ├── smoke-test.sh                  # Non-root, zero-shell, and runtime tests
+│   ├── smoke-test.sh                  # 5-stage security, scanner DB, and PSS runtime tests
 │   └── java/SmokeTest.java            # Offline Java, UID, filesystem, tzdata, and CA checks
 ├── docs/
 │   └── ARCHITECTURE.md
 ├── versions.json                      # Pinned upstream base and runtime image digests
 ├── Makefile                           # Local build and test targets
-└── .github/workflows/
-    ├── auto-update.yml                # Daily digest update PR workflow (01:30 UTC)
-    └── build-and-publish.yml          # PR gates, nightly rebuilds (03:00 UTC), and releases
+└── .github/
+    ├── dependabot.yml                 # Weekly grouped GitHub Actions updates
+    └── workflows/
+        ├── auto-update.yml            # Daily digest update PR workflow (01:30 UTC)
+        ├── build-and-publish.yml      # Image builds, smoke tests, signing, and releases
+        ├── pr-checks.yml              # Hadolint, ShellCheck, actionlint, zizmor, Trivy, policy
+        └── scorecard.yml              # OpenSSF Scorecard security audit
 ```
 
 ### Adding Future Runtimes
@@ -118,10 +122,23 @@ CI publishes all images under `ghcr.io/<owner>/distroless-images/<image>`:
 
 ### CI/CD Automation Loops
 
-Three automated loops manage validation, updates, and publishing:
+Four automated loops enforce code hygiene, updates, provenance, and security auditing:
 
-1. **Pull request gate (`.github/workflows/build-and-publish.yml`)**: Builds each matrix image for `linux/amd64`, runs `./tests/smoke-test.sh`, and fails on Trivy `CRITICAL` findings.
-2. **Daily digest update (`01:30 UTC` via `.github/workflows/auto-update.yml`)**: Runs `./scripts/update-versions.sh` to resolve upstream manifest digests into `versions.json` and opens or updates a pull request.
-3. **Nightly rebuilds (`03:00 UTC`) and releases (`.github/workflows/build-and-publish.yml`)**:
-   - **Scheduled rebuilds (`03:00 UTC`)**: Build and push target architectures, then pull each digest for `./tests/smoke-test.sh`. Scan with Trivy (`CRITICAL` gate and SARIF upload), generate SPDX SBOMs, and sign with Cosign OIDC. Scheduled runs skip GitHub Release creation.
+1. **Pull request lint and policy checks (`.github/workflows/pr-checks.yml`)**: Runs `hadolint`, `shellcheck -S warning`, `actionlint`, `zizmor`, and Trivy repository scans. It also validates `versions.json` digests, `FROM scratch`, `USER 65532:65532`, zero long dashes, matrix paths, and 40-character SHA action pinning.
+2. **Pull request image gate (`.github/workflows/build-and-publish.yml`)**: Builds each matrix image for `linux/amd64`. It runs the 5-stage `./tests/smoke-test.sh` suite and fails on Trivy `CRITICAL` findings.
+3. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`).
+4. **Nightly rebuilds (`03:00 UTC`), releases, and continuous audit (`.github/workflows/build-and-publish.yml`, `.github/workflows/scorecard.yml`)**:
+   - **Scheduled rebuilds (`03:00 UTC`)**: Build and push target architectures, then pull each digest for `./tests/smoke-test.sh`. Scan with Trivy (`CRITICAL` gate and SARIF upload) and generate SPDX SBOMs. Attach GitHub SLSA Build Provenance, sign with Cosign OIDC, and attach Cosign SPDX SBOM attestations. Scheduled runs skip GitHub Release creation.
    - **Main pushes, `v*` tags, and manual runs**: Execute the publish workflow. Then run the `release` job to publish a GitHub Release with `sbom-*.spdx.json` files and signed digests.
+   - **OpenSSF Scorecard (`.github/workflows/scorecard.yml`)**: Runs continuous security checks weekly (`Monday 05:15 UTC`) and on pushes to `main`. It uploads SARIF results to GitHub Security.
+
+### Runtime Hardening Suite (`tests/smoke-test.sh`)
+
+`tests/smoke-test.sh` enforces five verification stages on every image:
+
+1. **Image configuration and OCI labels**: Verifies `USER 65532:65532`, reports size, and requires `title`, `licenses`, and `source` OCI labels.
+2. **Filesystem hardening and scanner metadata**: Exports the rootfs via `docker create --entrypoint /bin/true`. It verifies zero SUID/SGID files, zero world-writable entries outside `/tmp`, and valid Debian or Alpine metadata without `busybox` or `apk-tools`.
+3. **Forbidden binary exclusion**: Verifies that 10 shells, package managers, and fetchers cannot execute inside the container.
+4. **Kubernetes `restricted` PSS runtime test**: Compiles and executes `SmokeTest.java` with `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=64m`, `--cap-drop=ALL`, and `--security-opt=no-new-privileges:true`.
+5. **Summary**: Reports pass or fail status for CI gates.
+
