@@ -12,7 +12,7 @@ concurrency:
 
 permissions: {}
 
-# All GitHub Actions below are pinned to major versions and kept up to date by
+# All GitHub Actions below are pinned to full commit SHAs and kept up to date by
 # Dependabot (.github/dependabot.yml).
 jobs:
   update-versions:
@@ -24,7 +24,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Resolve latest upstream base and runtime image digests
         id: update
@@ -49,8 +51,9 @@ jobs:
 
       - name: Create or update pull request
         if: steps.update.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
+          token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore(deps): update upstream base and runtime image digests"
           title: "chore(deps): update upstream base and runtime image digests (Debian, Alpine, Temurin)"
           branch: chore/update-base-image-digests

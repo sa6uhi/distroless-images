@@ -1,0 +1,44 @@
+name: OpenSSF Scorecard
+
+on:
+  push:
+    branches:
+      - main
+  branch_protection_rule:
+  schedule:
+    - cron: "15 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# All GitHub Actions below are pinned to full commit SHAs and kept up to date by
+# Dependabot (.github/dependabot.yml).
+jobs:
+  scorecard:
+    name: Scorecard Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      id-token: write
+      contents: read
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run OpenSSF Scorecard analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # Switch to true once the repository is public.
+          publish_results: false
+
+      - name: Upload Scorecard SARIF report to GitHub Security
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        continue-on-error: true
+        with:
+          sarif_file: results.sarif
