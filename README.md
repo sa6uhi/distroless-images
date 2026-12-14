@@ -90,7 +90,7 @@ CMD ["-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
 # syntax=docker/dockerfile:1
 
 # --- Build stage ---
-FROM gradle:8-jdk25 AS builder
+FROM gradle:9-jdk25 AS builder
 WORKDIR /src
 
 COPY build.gradle* settings.gradle* ./

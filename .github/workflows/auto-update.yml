@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Resolve latest upstream base image digests
         id: update
@@ -51,7 +51,7 @@ jobs:
 
       - name: Create or update pull request
         if: steps.update.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "chore(deps): update upstream base image digests"
           title: "chore(deps): update upstream base image digests"
