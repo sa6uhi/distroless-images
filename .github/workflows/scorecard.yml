@@ -16,6 +16,7 @@ permissions: {}
 jobs:
   scorecard:
     name: Scorecard Analysis
+    if: github.event.repository.visibility == 'public'
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -34,8 +35,7 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
-          # Switch to true once the repository is public.
-          publish_results: false
+          publish_results: true
 
       - name: Upload Scorecard SARIF report to GitHub Security
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4

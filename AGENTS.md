@@ -48,7 +48,7 @@ Enforce these security controls across all GitHub Actions workflows:
 4. **Safe checkout and interpolation**: Set `persist-credentials: false` on `actions/checkout`. Pass all expressions into `run:` blocks via `env:`, never `${{` directly inside `run:`.
 5. **Checksum verification**: Verify SHA-256 checksums for all downloaded CI tools before executing them.
 6. **Dependabot cooldown**: Keep a 7-day `cooldown` in `.github/dependabot.yml` for `github-actions` updates.
-7. **Dual CVE scanning and provenance**: Run both Trivy and Grype image scans. Maintain Cosign signing, Cosign SPDX SBOM attestations, GitHub SLSA Build Provenance, `harden-runner` (active when public), and OpenSSF Scorecard.
+7. **Dual CVE scanning and provenance**: Run both Trivy and Grype image scans. Maintain Cosign signing, Cosign SPDX SBOM attestations, GitHub SLSA Build Provenance (active when public), `harden-runner` (active when public), and OpenSSF Scorecard (active when public).
 
 ---
 
