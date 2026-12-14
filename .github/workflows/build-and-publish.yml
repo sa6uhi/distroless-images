@@ -169,7 +169,7 @@ jobs:
 
       - name: Scan image with Trivy (PR)
         if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: local/${{ matrix.name }}:pr-test
           format: table
@@ -206,7 +206,7 @@ jobs:
       - name: Scan published image with Trivy (SARIF & CRITICAL gate)
         id: trivy_scan
         if: github.event_name != 'pull_request'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
           format: sarif
