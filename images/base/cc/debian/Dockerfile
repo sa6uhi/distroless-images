@@ -14,7 +14,7 @@
 # Build from repository root:
 #   docker build -f images/base/cc/debian/Dockerfile -t local/distroless/cc:latest .
 
-ARG DEBIAN_IMAGE=debian:trixie-slim
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 FROM ${DEBIAN_IMAGE} AS rootfs
 
@@ -43,7 +43,7 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM scratch
 
-ARG DEBIAN_IMAGE=debian:trixie-slim
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 LABEL org.opencontainers.image.title="distroless-cc" \
       org.opencontainers.image.description="Minimal non-root FROM scratch base image with glibc, libgcc, libstdc++, zlib, CA certs, tzdata, and dpkg status.d metadata (Debian Trixie)." \
