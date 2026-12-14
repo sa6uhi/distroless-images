@@ -25,17 +25,21 @@ Read the [Architecture Guide](docs/ARCHITECTURE.md) for layout and build interna
 
 All 10 images default to `USER 65532:65532`. Replace `<owner>` with the repository owner or your registry namespace.
 
+- Use **`static`** for statically linked binaries (for example, Go with `CGO_ENABLED=0` or static Rust `musl` binaries).
+- Use **`cc`** for dynamically linked binaries that require `libc`, `libgcc`, `libstdc++`, or `zlib` (for example, C, C++, dynamic Rust, or Go with `CGO_ENABLED=1`).
+- Use **`java`** for Java 17, 21, or 25 LTS applications.
+
 | Image Tag (GHCR) | OS Variant | Platforms | Dockerfile | Contents |
 | :--- | :--- | :--- | :--- | :--- |
-| `ghcr.io/<owner>/distroless-images/static:latest` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/static/debian/Dockerfile`](images/base/static/debian/Dockerfile) | `ca-certificates`, `tzdata`, `/etc/{passwd,group,nsswitch.conf,os-release}`, `/tmp`, `/var/lib/dpkg/status.d` |
+| `ghcr.io/<owner>/distroless-images/static:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/static/debian/Dockerfile`](images/base/static/debian/Dockerfile) | `ca-certificates`, `tzdata`, `/etc/{passwd,group,nsswitch.conf,os-release}`, `/tmp`, `/var/lib/dpkg/status.d` |
 | `ghcr.io/<owner>/distroless-images/static:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/static/alpine/Dockerfile`](images/base/static/alpine/Dockerfile) | `ca-certificates-bundle`, `tzdata`, `/etc/{passwd,group,alpine-release,os-release}`, `/tmp`, `/lib/apk/db/installed` |
-| `ghcr.io/<owner>/distroless-images/cc:latest` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/debian/Dockerfile`](images/base/cc/debian/Dockerfile) | `static:latest`, `libc6` (`glibc`), `libgcc-s1`, `libstdc++6`, `zlib1g`, dynamic linker |
+| `ghcr.io/<owner>/distroless-images/cc:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/debian/Dockerfile`](images/base/cc/debian/Dockerfile) | `static:latest`, `libc6` (`glibc`), `libgcc-s1`, `libstdc++6`, `zlib1g`, dynamic linker |
 | `ghcr.io/<owner>/distroless-images/cc:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/alpine/Dockerfile`](images/base/cc/alpine/Dockerfile) | `static:alpine`, `musl`, `libgcc`, `libstdc++`, `zlib` |
-| `ghcr.io/<owner>/distroless-images/java:25` (`latest`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:25` (`latest`, `25-debian`, `25-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
 | `ghcr.io/<owner>/distroless-images/java:25-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:21` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:21` (`21-debian`, `21-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
 | `ghcr.io/<owner>/distroless-images/java:21-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:17` | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/<owner>/distroless-images/java:17` (`17-debian`, `17-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
 | `ghcr.io/<owner>/distroless-images/java:17-alpine` | Alpine 3.25 (`musl`) | `linux/amd64` only | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
 
 > **Note (`java:17-alpine`):** Upstream `eclipse-temurin:17-jdk-alpine` supports `linux/amd64` only. The other 9 images publish both `linux/amd64` and `linux/arm64`.
