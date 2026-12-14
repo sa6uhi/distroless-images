@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# extract-deb-libs.sh — Assemble a minimal, auditable, non-root Debian rootfs
+# extract-deb-libs.sh - Assemble a minimal, auditable, non-root Debian rootfs
 # for `FROM scratch` distroless images.
 #
 # Features:

@@ -9,7 +9,7 @@
 #                     writable /tmp (1777) and /home/nonroot (65532:65532), ENTRYPOINT ["java"]
 #
 # Build from repository root:
-#   docker build -f images/java/Dockerfile \
+#   docker build -f images/java/debian/Dockerfile \
 #     --build-arg JAVA_VERSION=25 \
 #     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk \
 #     -t local/distroless/java:25 .
@@ -27,46 +27,11 @@ FROM ${JDK_IMAGE} AS jdk
 ARG JAVA_VERSION=25
 ARG JLINK_MODULES=ALL-MODULE-PATH
 
+COPY scripts/build-jre.sh /usr/local/bin/build-jre.sh
+
 RUN set -eux; \
-    # Java 21+ (including Java 25 LTS) supports --compress=zip-6 (clean, no deprecation warning); \
-    # Java 17 uses --compress=2. \
-    if [ "${JAVA_VERSION}" -ge 21 ] 2>/dev/null; then \
-      COMPRESS_FLAG="--compress=zip-6"; \
-    else \
-      COMPRESS_FLAG="--compress=2"; \
-    fi; \
-    MODULES="${JLINK_MODULES}"; \
-    if [ "${MODULES}" = "ALL-MODULE-PATH" ]; then \
-      # Build a full headless/runtime JRE: include all standard Java SE & runtime JDK modules, \
-      # excluding JDK-only build/dev tools (and jdk.jlink, which JEP 493 forbids linking without jmods). \
-      MODULES="$(java --list-modules \
-        | sed 's/@.*//' \
-        | grep -Ev '^(jdk\.jlink|jdk\.jpackage|jdk\.javadoc|jdk\.jshell|jdk\.compiler|jdk\.jdeps|jdk\.jartool|jdk\.editpad|jdk\.jconsole)$' \
-        | paste -sd,)"; \
-    fi; \
-    if [ -d "${JAVA_HOME}/jmods" ]; then \
-      jlink \
-        --module-path "${JAVA_HOME}/jmods" \
-        --add-modules "${MODULES}" \
-        --strip-debug \
-        --no-man-pages \
-        --no-header-files \
-        "${COMPRESS_FLAG}" \
-        --output /opt/java/jre; \
-    else \
-      jlink \
-        --add-modules "${MODULES}" \
-        --strip-debug \
-        --no-man-pages \
-        --no-header-files \
-        "${COMPRESS_FLAG}" \
-        --output /opt/java/jre; \
-    fi; \
-    # Ensure release metadata exists for SBOM / runtime introspection \
-    if [ ! -f /opt/java/jre/release ] && [ -f /opt/java/openjdk/release ]; then \
-      cp -a /opt/java/openjdk/release /opt/java/jre/release; \
-    fi; \
-    /opt/java/jre/bin/java -version
+    chmod +x /usr/local/bin/build-jre.sh; \
+    JAVA_VERSION="${JAVA_VERSION}" JLINK_MODULES="${JLINK_MODULES}" /usr/local/bin/build-jre.sh
 
 # -----------------------------------------------------------------------------
 # Stage 2: Assemble minimal Debian Trixie cc rootfs with dpkg status.d metadata
@@ -109,7 +74,7 @@ ARG JAVA_VERSION=25
 LABEL org.opencontainers.image.title="distroless-java" \
       org.opencontainers.image.description="Minimal non-root FROM scratch Java ${JAVA_VERSION} runtime image built with jlink on a Debian Trixie cc rootfs." \
       org.opencontainers.image.version="${JAVA_VERSION}" \
-      org.opencontainers.image.source="https://github.com/distroless-images/distroless-images" \
+      org.opencontainers.image.source="https://github.com/sa6uhi/distroless-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="distroless-images" \
       org.opencontainers.image.base.name="${DEBIAN_IMAGE}" \
