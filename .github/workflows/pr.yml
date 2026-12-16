@@ -19,8 +19,175 @@ env:
 # All GitHub Actions below are pinned to full commit SHAs and kept up to date by
 # Dependabot (.github/dependabot.yml).
 jobs:
+  detect-changes:
+    name: "PR: Detect Changed Paths & Images"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      run_lint_dockerfiles: ${{ steps.changes.outputs.run_lint_dockerfiles }}
+      run_lint_shell: ${{ steps.changes.outputs.run_lint_shell }}
+      run_lint_workflows: ${{ steps.changes.outputs.run_lint_workflows }}
+      has_images: ${{ steps.changes.outputs.has_images }}
+      image_matrix: ${{ steps.changes.outputs.image_matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute affected checks and image matrix
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          wf_json = subprocess.check_output(
+              [
+                  "ruby",
+                  "-ryaml",
+                  "-rjson",
+                  "-e",
+                  "puts JSON.generate(YAML.load_file(ARGV[0]))",
+                  ".github/workflows/build-and-publish.yml",
+              ],
+              text=True,
+          )
+          pub_matrix = json.loads(wf_json)["jobs"]["build"]["strategy"]["matrix"]["include"]
+          pr_rows = [
+              {
+                  "name": row["name"],
+                  "image_repo": row["image_repo"],
+                  "variant": row["variant"],
+                  "runtime": row.get("runtime", ""),
+                  "version": str(row.get("version", "")),
+                  "dockerfile": row["dockerfile"],
+                  "platforms": row["platforms"],
+              }
+              for row in pub_matrix
+          ]
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          base_sha = os.environ.get("BASE_SHA", "")
+          head_sha = os.environ.get("HEAD_SHA", "")
+
+          run_all = event_name != "pull_request" or not base_sha or not head_sha
+          changed_files = []
+
+          if not run_all:
+              try:
+                  diff_out = subprocess.check_output(
+                      ["git", "diff", "--name-only", f"{base_sha}...{head_sha}"],
+                      text=True,
+                  )
+                  changed_files = [line.strip() for line in diff_out.splitlines() if line.strip()]
+              except subprocess.CalledProcessError:
+                  run_all = True
+
+          if run_all:
+              run_lint_dockerfiles = True
+              run_lint_shell = True
+              run_lint_workflows = True
+              selected = pr_rows
+          else:
+              run_lint_dockerfiles = any(
+                  f.startswith("images/") or f == ".hadolint.yaml" for f in changed_files
+              )
+              run_lint_shell = any(
+                  f.startswith("scripts/") or f.startswith("tests/") for f in changed_files
+              )
+              run_lint_workflows = any(f.startswith(".github/") for f in changed_files)
+
+              selected_names = set()
+              select_all_images = any(
+                  f.startswith("tests/")
+                  or f in (".github/workflows/pr.yml", ".github/workflows/build-and-publish.yml")
+                  for f in changed_files
+              )
+
+              if not select_all_images:
+                  for f in changed_files:
+                      if f == "scripts/extract-deb-libs.sh":
+                          selected_names.update(r["name"] for r in pr_rows if r["variant"] == "debian")
+                      elif f == "scripts/extract-apk-libs.sh":
+                          selected_names.update(r["name"] for r in pr_rows if r["variant"] == "alpine")
+                      elif f == "scripts/build-jre.sh":
+                          selected_names.update(r["name"] for r in pr_rows if r["runtime"] == "java")
+                      elif f.startswith("images/"):
+                          matched = False
+                          for r in pr_rows:
+                              df_dir = str(Path(r["dockerfile"]).parent) + "/"
+                              if f == r["dockerfile"] or f.startswith(df_dir):
+                                  selected_names.add(r["name"])
+                                  matched = True
+                          if not matched:
+                              select_all_images = True
+                      elif f == "versions.json":
+                          try:
+                              old_v = json.loads(
+                                  subprocess.check_output(["git", "show", f"{base_sha}:versions.json"], text=True)
+                              )
+                              new_v = json.loads(Path("versions.json").read_text(encoding="utf-8"))
+                          except Exception:
+                              select_all_images = True
+                              continue
+
+                          for var in ("debian", "alpine"):
+                              if old_v.get("base", {}).get(var) != new_v.get("base", {}).get(var):
+                                  selected_names.update(r["name"] for r in pr_rows if r["variant"] == var)
+
+                          old_rt = old_v.get("runtimes", {})
+                          new_rt = new_v.get("runtimes", {})
+                          for rt in set(old_rt) | set(new_rt):
+                              old_vers = old_rt.get(rt, {})
+                              new_vers = new_rt.get(rt, {})
+                              for ver in set(old_vers) | set(new_vers):
+                                  old_vars = old_vers.get(ver, {})
+                                  new_vars = new_vers.get(ver, {})
+                                  for var in set(old_vars) | set(new_vars):
+                                      if old_vars.get(var) != new_vars.get(var):
+                                          selected_names.update(
+                                              r["name"]
+                                              for r in pr_rows
+                                              if r["runtime"] == rt
+                                              and r["version"] == str(ver)
+                                              and r["variant"] == var
+                                          )
+
+                          if not selected_names and old_v != new_v:
+                              select_all_images = True
+
+              selected = pr_rows if select_all_images else [r for r in pr_rows if r["name"] in selected_names]
+
+          has_images = len(selected) > 0
+          out_path = Path(os.environ["GITHUB_OUTPUT"])
+          with out_path.open("a", encoding="utf-8") as fh:
+              fh.write(f"run_lint_dockerfiles={'true' if run_lint_dockerfiles else 'false'}\n")
+              fh.write(f"run_lint_shell={'true' if run_lint_shell else 'false'}\n")
+              fh.write(f"run_lint_workflows={'true' if run_lint_workflows else 'false'}\n")
+              fh.write(f"has_images={'true' if has_images else 'false'}\n")
+              fh.write(f"image_matrix={json.dumps(selected, separators=(',', ':'))}\n")
+
+          print("Changed files:", changed_files if changed_files else "(full run)")
+          print(f"run_lint_dockerfiles={run_lint_dockerfiles}")
+          print(f"run_lint_shell={run_lint_shell}")
+          print(f"run_lint_workflows={run_lint_workflows}")
+          print(f"selected_images={[r['name'] for r in selected]}")
+          PY
+
   lint-dockerfiles:
     name: "PR: Lint Dockerfiles (hadolint)"
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_lint_dockerfiles == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,6 +206,8 @@ jobs:
 
   lint-shell:
     name: "PR: Lint Shell Scripts (shellcheck)"
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_lint_shell == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -61,6 +230,8 @@ jobs:
 
   lint-workflows:
     name: "PR: Lint Workflows (actionlint)"
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_lint_workflows == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -87,6 +258,8 @@ jobs:
 
   lint-workflow-security:
     name: "PR: Audit Workflow Security (zizmor)"
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_lint_workflows == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -306,12 +479,16 @@ jobs:
                               errors.append(f"{wf_path} job '{job_id}': step '{step.get('name')}' must not set push: true")
                           if "cache-to" in step_with:
                               errors.append(f"{wf_path} job '{job_id}': step '{step.get('name')}' must not set cache-to")
-                  pr_matrix = wf_obj["jobs"]["build-and-scan-images"]["strategy"]["matrix"]["include"]
-                  pr_names = [row.get("name") for row in pr_matrix]
-                  for row in pr_matrix:
-                      df_path = row.get("dockerfile", "")
-                      if not df_path or not Path(df_path).is_file():
-                          errors.append(f"pr.yml matrix '{row.get('name')}': missing dockerfile {df_path!r}")
+                  if "detect-changes" not in wf_obj.get("jobs", {}):
+                      errors.append(f"{wf_path}: missing required 'detect-changes' job")
+                  pr_matrix_expr = str(
+                      wf_obj["jobs"]["build-and-scan-images"]["strategy"]["matrix"].get("include", "")
+                  )
+                  if "needs.detect-changes.outputs.image_matrix" not in pr_matrix_expr:
+                      errors.append(
+                          f"{wf_path}: build-and-scan-images matrix must derive from detect-changes output"
+                      )
+                  pr_names = ["dynamic"]
 
               if wf_path.name == "build-and-publish.yml":
                   if "pull_request" in triggers or "pull_request_target" in triggers:
@@ -325,10 +502,8 @@ jobs:
                               f"build-and-publish.yml matrix '{row.get('name')}': missing dockerfile {df_path!r}"
                           )
 
-          if pr_names is None or pub_names is None:
-              errors.append("Both pr.yml and build-and-publish.yml matrices must be present")
-          elif pr_names != pub_names:
-              errors.append(f"Matrix mismatch between pr.yml ({pr_names}) and build-and-publish.yml ({pub_names})")
+          if not pr_names or not pub_names:
+              errors.append("Both pr.yml dynamic matrix and build-and-publish.yml matrix must be present")
 
           if errors:
               for err in errors:
@@ -340,6 +515,8 @@ jobs:
 
   build-and-scan-images:
     name: "PR: Build, Test & Scan (${{ matrix.name }})"
+    needs: detect-changes
+    if: needs.detect-changes.outputs.has_images == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -347,77 +524,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: static-debian
-            image_repo: static
-            variant: debian
-            runtime: ""
-            version: ""
-            dockerfile: images/base/static/debian/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: static-alpine
-            image_repo: static
-            variant: alpine
-            runtime: ""
-            version: ""
-            dockerfile: images/base/static/alpine/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: cc-debian
-            image_repo: cc
-            variant: debian
-            runtime: ""
-            version: ""
-            dockerfile: images/base/cc/debian/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: cc-alpine
-            image_repo: cc
-            variant: alpine
-            runtime: ""
-            version: ""
-            dockerfile: images/base/cc/alpine/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: java-17-debian
-            image_repo: java
-            variant: debian
-            runtime: java
-            version: "17"
-            dockerfile: images/java/debian/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: java-17-alpine
-            image_repo: java
-            variant: alpine
-            runtime: java
-            version: "17"
-            dockerfile: images/java/alpine/Dockerfile
-            platforms: linux/amd64
-          - name: java-21-debian
-            image_repo: java
-            variant: debian
-            runtime: java
-            version: "21"
-            dockerfile: images/java/debian/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: java-21-alpine
-            image_repo: java
-            variant: alpine
-            runtime: java
-            version: "21"
-            dockerfile: images/java/alpine/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: java-25-debian
-            image_repo: java
-            variant: debian
-            runtime: java
-            version: "25"
-            dockerfile: images/java/debian/Dockerfile
-            platforms: linux/amd64,linux/arm64
-          - name: java-25-alpine
-            image_repo: java
-            variant: alpine
-            runtime: java
-            version: "25"
-            dockerfile: images/java/alpine/Dockerfile
-            platforms: linux/amd64,linux/arm64
+        include: ${{ fromJson(needs.detect-changes.outputs.image_matrix) }}
 
     steps:
       - name: Harden Runner
@@ -434,6 +541,7 @@ jobs:
       - name: Resolve base and runtime image references from versions.json
         id: resolve
         env:
+          MATRIX_NAME: ${{ matrix.name }}
           IMAGE_REPO: ${{ matrix.image_repo }}
           VARIANT: ${{ matrix.variant }}
           RUNTIME: ${{ matrix.runtime }}
@@ -456,6 +564,7 @@ jobs:
 
           repo_lower="${GITHUB_REPOSITORY,,}"
           image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
+          cache_ref="${REGISTRY}/${repo_lower}/buildcache:${MATRIX_NAME}"
 
           runtime_ref=""
           if [[ -n "$RUNTIME" ]]; then
@@ -466,6 +575,7 @@ jobs:
 
           {
             echo "image_name=${image_name}"
+            echo "cache_ref=${cache_ref}"
             echo "base_ref=${base_ref}"
             echo "runtime_ref=${runtime_ref}"
             echo "build_args<<EOF"
@@ -489,6 +599,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "cache_ref=${cache_ref}"
           echo "base_ref=${base_ref}"
           if [[ -n "$runtime_ref" ]]; then
             echo "runtime_ref=${runtime_ref}"
@@ -519,7 +630,7 @@ jobs:
           tags: local/${{ matrix.name }}:pr-test
           labels: ${{ steps.meta.outputs.labels }}
           build-args: ${{ steps.resolve.outputs.build_args }}
-          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-from: type=registry,ref=${{ steps.resolve.outputs.cache_ref }}
 
       - name: Run smoke tests
         id: smoke
@@ -588,6 +699,7 @@ jobs:
   pr-gate:
     name: PR Gate (All Checks)
     needs:
+      - detect-changes
       - lint-dockerfiles
       - lint-shell
       - lint-workflows
@@ -602,6 +714,11 @@ jobs:
     steps:
       - name: Verify all required PR checks succeeded
         env:
+          RES_DETECT_CHANGES: ${{ needs.detect-changes.result }}
+          RUN_LINT_DOCKERFILES: ${{ needs.detect-changes.outputs.run_lint_dockerfiles }}
+          RUN_LINT_SHELL: ${{ needs.detect-changes.outputs.run_lint_shell }}
+          RUN_LINT_WORKFLOWS: ${{ needs.detect-changes.outputs.run_lint_workflows }}
+          RUN_IMAGES: ${{ needs.detect-changes.outputs.has_images }}
           RES_LINT_DOCKERFILES: ${{ needs.lint-dockerfiles.result }}
           RES_LINT_SHELL: ${{ needs.lint-shell.result }}
           RES_LINT_WORKFLOWS: ${{ needs.lint-workflows.result }}
@@ -612,21 +729,30 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
-          for pair in \
-            "lint-dockerfiles:${RES_LINT_DOCKERFILES}" \
-            "lint-shell:${RES_LINT_SHELL}" \
-            "lint-workflows:${RES_LINT_WORKFLOWS}" \
-            "lint-workflow-security:${RES_LINT_WORKFLOW_SECURITY}" \
-            "scan-repo-security:${RES_SCAN_REPO_SECURITY}" \
-            "validate-policy:${RES_VALIDATE_POLICY}" \
-            "build-and-scan-images:${RES_BUILD_AND_SCAN_IMAGES}"; do
-            job="${pair%%:*}"
-            res="${pair#*:}"
-            echo "${job}: ${res}"
-            if [[ "${res}" != "success" ]]; then
-              failed=1
+
+          check_job() {
+            local job="$1" expected="$2" res="$3"
+            echo "${job}: ${res} (expected_to_run=${expected})"
+            if [[ "${expected}" == "true" ]]; then
+              if [[ "${res}" != "success" ]]; then
+                failed=1
+              fi
+            else
+              if [[ "${res}" != "skipped" && "${res}" != "success" ]]; then
+                failed=1
+              fi
             fi
-          done
+          }
+
+          check_job "detect-changes" "true" "${RES_DETECT_CHANGES}"
+          check_job "lint-dockerfiles" "${RUN_LINT_DOCKERFILES}" "${RES_LINT_DOCKERFILES}"
+          check_job "lint-shell" "${RUN_LINT_SHELL}" "${RES_LINT_SHELL}"
+          check_job "lint-workflows" "${RUN_LINT_WORKFLOWS}" "${RES_LINT_WORKFLOWS}"
+          check_job "lint-workflow-security" "${RUN_LINT_WORKFLOWS}" "${RES_LINT_WORKFLOW_SECURITY}"
+          check_job "scan-repo-security" "true" "${RES_SCAN_REPO_SECURITY}"
+          check_job "validate-policy" "true" "${RES_VALIDATE_POLICY}"
+          check_job "build-and-scan-images" "${RUN_IMAGES}" "${RES_BUILD_AND_SCAN_IMAGES}"
+
           if [[ "${failed}" -ne 0 ]]; then
             echo "One or more required PR checks did not succeed." >&2
             exit 1
