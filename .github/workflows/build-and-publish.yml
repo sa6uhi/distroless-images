@@ -53,6 +53,7 @@ jobs:
             variant: debian
             runtime: ""
             version: ""
+            profile: ""
             dockerfile: images/base/static/debian/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: true
@@ -62,6 +63,7 @@ jobs:
             variant: alpine
             runtime: ""
             version: ""
+            profile: ""
             dockerfile: images/base/static/alpine/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -71,6 +73,7 @@ jobs:
             variant: debian
             runtime: ""
             version: ""
+            profile: ""
             dockerfile: images/base/cc/debian/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: true
@@ -80,6 +83,7 @@ jobs:
             variant: alpine
             runtime: ""
             version: ""
+            profile: ""
             dockerfile: images/base/cc/alpine/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -89,6 +93,7 @@ jobs:
             variant: debian
             runtime: java
             version: "17"
+            profile: minimal
             dockerfile: images/java/debian/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -98,6 +103,47 @@ jobs:
             variant: alpine
             runtime: java
             version: "17"
+            profile: minimal
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-17-extra-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "17"
+            profile: extra
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-17-extra-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "17"
+            profile: extra
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-17-full-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "17"
+            profile: full
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-17-full-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "17"
+            profile: full
             dockerfile: images/java/alpine/Dockerfile
             platforms: linux/amd64
             is_latest: false
@@ -107,6 +153,7 @@ jobs:
             variant: debian
             runtime: java
             version: "21"
+            profile: minimal
             dockerfile: images/java/debian/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -116,6 +163,47 @@ jobs:
             variant: alpine
             runtime: java
             version: "21"
+            profile: minimal
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-extra-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "21"
+            profile: extra
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-extra-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "21"
+            profile: extra
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-full-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "21"
+            profile: full
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: false
+          - name: java-21-full-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "21"
+            profile: full
             dockerfile: images/java/alpine/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -125,6 +213,7 @@ jobs:
             variant: debian
             runtime: java
             version: "25"
+            profile: minimal
             dockerfile: images/java/debian/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: true
@@ -134,6 +223,47 @@ jobs:
             variant: alpine
             runtime: java
             version: "25"
+            profile: minimal
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
+          - name: java-25-extra-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "25"
+            profile: extra
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
+          - name: java-25-extra-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "25"
+            profile: extra
+            dockerfile: images/java/alpine/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
+          - name: java-25-full-debian
+            image_repo: java
+            variant: debian
+            runtime: java
+            version: "25"
+            profile: full
+            dockerfile: images/java/debian/Dockerfile
+            platforms: linux/amd64,linux/arm64
+            is_latest: false
+            is_variant_latest: true
+          - name: java-25-full-alpine
+            image_repo: java
+            variant: alpine
+            runtime: java
+            version: "25"
+            profile: full
             dockerfile: images/java/alpine/Dockerfile
             platforms: linux/amd64,linux/arm64
             is_latest: false
@@ -159,6 +289,7 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           RUNTIME: ${{ matrix.runtime }}
           RUNTIME_VERSION: ${{ matrix.version }}
+          JAVA_PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
 
@@ -207,11 +338,12 @@ jobs:
             if [[ "$RUNTIME" == "java" ]]; then
               echo "JDK_IMAGE=${runtime_ref}"
               echo "JAVA_VERSION=${RUNTIME_VERSION}"
+              echo "JAVA_PROFILE=${JAVA_PROFILE:-minimal}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "Resolved image: ${image_name} (${VARIANT}, profile=${JAVA_PROFILE:-default})"
           echo "cache_ref=${cache_ref}"
           echo "base_ref=${base_ref}"
           if [[ -n "$runtime_ref" ]]; then
@@ -238,15 +370,25 @@ jobs:
           images: ${{ steps.resolve.outputs.image_name }}
           tags: |
             type=raw,value=latest,enable=${{ matrix.is_latest }}
-            type=raw,value=${{ matrix.variant }},enable=${{ matrix.is_variant_latest }}
-            type=raw,value=debian13,enable=${{ matrix.variant == 'debian' && matrix.is_variant_latest }}
-            type=raw,value=${{ matrix.version }},enable=${{ matrix.version != '' && matrix.variant == 'debian' }}
-            type=raw,value=${{ matrix.version != '' && format('{0}-{1}', matrix.version, matrix.variant) || '' }},enable=${{ matrix.version != '' }}
-            type=raw,value=${{ matrix.version != '' && format('{0}-debian13', matrix.version) || '' }},enable=${{ matrix.version != '' && matrix.variant == 'debian' }}
-            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}{{date 'YYYYMMDD'}},enable=${{ matrix.variant == 'debian' }}
-            type=sha,prefix=${{ matrix.version != '' && format('{0}-sha-', matrix.version) || 'sha-' }},enable=${{ matrix.variant == 'debian' }}
-            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}${{ matrix.variant }}-{{date 'YYYYMMDD'}}
-            type=sha,prefix=${{ matrix.version != '' && format('{0}-{1}-sha-', matrix.version, matrix.variant) || format('{0}-sha-', matrix.variant) }}
+            type=raw,value=${{ matrix.variant }},enable=${{ matrix.is_variant_latest && (matrix.profile == '' || matrix.profile == 'minimal') }}
+            type=raw,value=debian13,enable=${{ matrix.variant == 'debian' && matrix.is_variant_latest && (matrix.profile == '' || matrix.profile == 'minimal') }}
+            type=raw,value=${{ matrix.version }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile == 'minimal' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-{1}', matrix.version, matrix.variant) || '' }},enable=${{ matrix.version != '' && matrix.profile == 'minimal' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-debian13', matrix.version) || '' }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile == 'minimal' }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}{{date 'YYYYMMDD'}},enable=${{ matrix.variant == 'debian' && (matrix.profile == '' || matrix.profile == 'minimal') }}
+            type=sha,prefix=${{ matrix.version != '' && format('{0}-sha-', matrix.version) || 'sha-' }},enable=${{ matrix.variant == 'debian' && (matrix.profile == '' || matrix.profile == 'minimal') }}
+            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}${{ matrix.variant }}-{{date 'YYYYMMDD'}},enable=${{ matrix.profile == '' || matrix.profile == 'minimal' }}
+            type=sha,prefix=${{ matrix.version != '' && format('{0}-{1}-sha-', matrix.version, matrix.variant) || format('{0}-sha-', matrix.variant) }},enable=${{ matrix.profile == '' || matrix.profile == 'minimal' }}
+            type=raw,value=${{ matrix.profile }},enable=${{ matrix.is_variant_latest && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}', matrix.profile, matrix.variant) }},enable=${{ matrix.is_variant_latest && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-debian13', matrix.profile) }},enable=${{ matrix.is_variant_latest && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}-{2}', matrix.version, matrix.profile, matrix.variant) }},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}-debian13', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}-', matrix.version, matrix.profile) }}{{date 'YYYYMMDD'}},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=sha,prefix=${{ format('{0}-{1}-sha-', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=raw,value=${{ format('{0}-{1}-{2}-', matrix.version, matrix.profile, matrix.variant) }}{{date 'YYYYMMDD'}},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
+            type=sha,prefix=${{ format('{0}-{1}-{2}-sha-', matrix.version, matrix.profile, matrix.variant) }},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
           labels: |
             org.opencontainers.image.title=distroless-${{ matrix.image_repo }}
             org.opencontainers.image.licenses=Apache-2.0
@@ -273,10 +415,11 @@ jobs:
           IMAGE_REF: ${{ steps.resolve.outputs.image_name }}@${{ steps.build_push.outputs.digest }}
           RUNTIME: ${{ matrix.runtime }}
           RUNTIME_VERSION: ${{ matrix.version }}
+          JAVA_PROFILE: ${{ matrix.profile }}
         run: |
           docker pull "${IMAGE_REF}"
           if [[ "${RUNTIME}" == "java" ]]; then
-            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}"
+            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}" "${JAVA_PROFILE:-minimal}"
           else
             ./tests/smoke-test.sh "${IMAGE_REF}"
           fi

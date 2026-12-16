@@ -42,7 +42,17 @@ All 10 images default to `USER 65532:65532` and publish under `ghcr.io/sa6uhi/di
 | `ghcr.io/sa6uhi/distroless-images/java:17` (`17-debian`, `17-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
 | `ghcr.io/sa6uhi/distroless-images/java:17-alpine` | Alpine 3.25 (`musl`) | `linux/amd64` only | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
 
-> **Note (`java:17-alpine`):** Upstream `eclipse-temurin:17-jdk-alpine` supports `linux/amd64` only. The other 9 images publish both `linux/amd64` and `linux/arm64`.
+> **Note (`java:17-alpine`):** Upstream `eclipse-temurin:17-jdk-alpine` supports `linux/amd64` only. All other Debian and Alpine images publish both `linux/amd64` and `linux/arm64`.
+
+### Java Runtime Tiers (`minimal`, `extra`, `full`)
+
+Every Java LTS version (`17`, `21`, `25`) publishes three non-root `FROM scratch` tiers for both Debian and Alpine:
+
+- **Default (`java:25`, `java:25-alpine`)**: Minimal `cc` rootfs + Temurin `jlink` JRE for headless microservices and APIs.
+- **`extra` (`java:25-extra`, `java:25-extra-alpine`)**: Adds `libfreetype`, `fontconfig` (prebuilt cache), DejaVu and Liberation fonts, and `libatomic` for OpenPDF, iText, Apache POI, JasperReports, and `ImageIO`.
+- **`full` (`java:25-full`, `java:25-full-alpine`)**: Adds OpenSSL shared libraries (`libssl3`, `libcrypto3`) and `musl-locales` (Alpine) on top of `extra` for native TLS/JNI workloads.
+
+Read the [Extending Guide](docs/EXTENDING.md) for tier details, multi-stage library overlays, and JNI `/tmp` (`noexec`) notes.
 
 ### Roadmap
 
@@ -230,6 +240,7 @@ Run `./tests/smoke-test.sh` directly against any local image tag:
 
 - Agent and contributor rules: [AGENTS.md](AGENTS.md)
 - Architecture and CI/CD details: [Architecture Guide](docs/ARCHITECTURE.md)
+- Java tiers and custom overlays: [Extending Guide](docs/EXTENDING.md)
 - Contribution rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Vulnerability reporting: [SECURITY.md](SECURITY.md)
 - License: [Apache License 2.0](LICENSE)

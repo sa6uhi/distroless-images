@@ -70,6 +70,7 @@ jobs:
                   "variant": row["variant"],
                   "runtime": row.get("runtime", ""),
                   "version": str(row.get("version", "")),
+                  "profile": row.get("profile", ""),
                   "dockerfile": row["dockerfile"],
                   "platforms": row["platforms"],
               }
@@ -546,6 +547,7 @@ jobs:
           VARIANT: ${{ matrix.variant }}
           RUNTIME: ${{ matrix.runtime }}
           RUNTIME_VERSION: ${{ matrix.version }}
+          JAVA_PROFILE: ${{ matrix.profile }}
         run: |
           set -euo pipefail
 
@@ -594,11 +596,12 @@ jobs:
             if [[ "$RUNTIME" == "java" ]]; then
               echo "JDK_IMAGE=${runtime_ref}"
               echo "JAVA_VERSION=${RUNTIME_VERSION}"
+              echo "JAVA_PROFILE=${JAVA_PROFILE:-minimal}"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "Resolved image: ${image_name} (${VARIANT}, profile=${JAVA_PROFILE:-default})"
           echo "cache_ref=${cache_ref}"
           echo "base_ref=${base_ref}"
           if [[ -n "$runtime_ref" ]]; then
@@ -638,9 +641,10 @@ jobs:
           IMAGE_REF: local/${{ matrix.name }}:pr-test
           RUNTIME: ${{ matrix.runtime }}
           RUNTIME_VERSION: ${{ matrix.version }}
+          JAVA_PROFILE: ${{ matrix.profile }}
         run: |
           if [[ "${RUNTIME}" == "java" ]]; then
-            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}"
+            ./tests/smoke-test.sh "${IMAGE_REF}" "${RUNTIME_VERSION}" "${JAVA_PROFILE:-minimal}"
           else
             ./tests/smoke-test.sh "${IMAGE_REF}"
           fi

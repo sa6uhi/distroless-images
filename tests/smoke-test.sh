@@ -2,18 +2,25 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 <image-ref> [expected-java-major]" >&2
-  echo "  image-ref           Docker image reference to test (e.g., local/distroless/java:25 or local/distroless/java:25-alpine)" >&2
+  echo "Usage: $0 <image-ref> [expected-java-major] [java-profile]" >&2
+  echo "  image-ref           Docker image reference to test (e.g., local/distroless/java:25 or local/distroless/java:25-extra)" >&2
   echo "  expected-java-major Optional Java major version (e.g., 17, 21, or 25) to run Java runtime checks" >&2
+  echo "  java-profile        Optional Java profile: minimal (default), extra, or full" >&2
   exit 2
 }
 
-if [[ $# -lt 1 || $# -gt 2 ]]; then
+if [[ $# -lt 1 || $# -gt 3 ]]; then
   usage
 fi
 
 IMAGE_REF="$1"
 EXPECTED_JAVA="${2:-}"
+JAVA_PROFILE="${3:-minimal}"
+
+if [[ "${JAVA_PROFILE}" != "minimal" && "${JAVA_PROFILE}" != "extra" && "${JAVA_PROFILE}" != "full" ]]; then
+  echo "ERROR: java-profile must be 'minimal', 'extra', or 'full' (got '${JAVA_PROFILE}')" >&2
+  exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP_DIR=""
@@ -41,7 +48,7 @@ fail() {
 echo "============================================================"
 echo "Smoke testing image: ${IMAGE_REF}"
 if [[ -n "${EXPECTED_JAVA}" ]]; then
-  echo "Expected Java major: ${EXPECTED_JAVA}"
+  echo "Expected Java major: ${EXPECTED_JAVA} (profile: ${JAVA_PROFILE})"
 fi
 echo "============================================================"
 
@@ -175,6 +182,42 @@ if [[ "${is_alpine}" == "true" ]]; then
   pass "Alpine scanner metadata verified (/lib/apk/db/installed)"
 fi
 
+if [[ -n "${EXPECTED_JAVA}" ]]; then
+  if [[ "${JAVA_PROFILE}" == "extra" || "${JAVA_PROFILE}" == "full" ]]; then
+    for lib_re in '^(usr/)?lib/.*libfreetype\.so' '^(usr/)?lib/.*libfontconfig\.so' '^(usr/)?lib/.*libatomic\.so'; do
+      if ! grep -Eq "${lib_re}" "${TAR_PATHS}"; then
+        fail "Missing expected '${JAVA_PROFILE}' profile library matching /${lib_re}/"
+      fi
+    done
+    if ! grep -Fxq 'etc/fonts/fonts.conf' "${TAR_PATHS}"; then
+      fail "Missing /etc/fonts/fonts.conf in '${JAVA_PROFILE}' profile image"
+    fi
+    if ! grep -Eq '^usr/share/fonts/' "${TAR_PATHS}"; then
+      fail "Missing /usr/share/fonts/ in '${JAVA_PROFILE}' profile image"
+    fi
+    if grep -Eq '^(usr/)?bin/fc-cache$' "${TAR_PATHS}"; then
+      fail "Unexpected fc-cache binary found in '${JAVA_PROFILE}' profile image"
+    fi
+    pass "Profile '${JAVA_PROFILE}' font stack and libatomic verified (no fc-cache binary)"
+  fi
+
+  if [[ "${JAVA_PROFILE}" == "full" ]]; then
+    for ssl_re in '^(usr/)?lib/.*libssl\.so' '^(usr/)?lib/.*libcrypto\.so'; do
+      if ! grep -Eq "${ssl_re}" "${TAR_PATHS}"; then
+        fail "Missing expected 'full' profile OpenSSL library matching /${ssl_re}/"
+      fi
+    done
+    pass "Profile 'full' OpenSSL shared libraries verified (libssl + libcrypto)"
+  fi
+
+  if [[ "${JAVA_PROFILE}" == "minimal" ]]; then
+    if grep -Eq '^(usr/)?lib/.*(libfontconfig\.so|libssl\.so)' "${TAR_PATHS}"; then
+      fail "Unexpected extra/full OS library (libfontconfig or libssl) found in 'minimal' Java image"
+    fi
+    pass "Profile 'minimal' confirmed free of extra/full OS libraries (libfontconfig, libssl)"
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # 3. Absence of Shells, Package Managers, and Network Fetchers
 # ---------------------------------------------------------------------------
@@ -219,7 +262,7 @@ done
 # ---------------------------------------------------------------------------
 echo ""
 if [[ -n "${EXPECTED_JAVA}" ]]; then
-  echo "[4/5] Running Java ${EXPECTED_JAVA} runtime smoke tests (Kubernetes restricted PSS)..."
+  echo "[4/5] Running Java ${EXPECTED_JAVA} (${JAVA_PROFILE}) runtime smoke tests (Kubernetes restricted PSS)..."
 
   SMOKE_SRC="${SCRIPT_DIR}/java/SmokeTest.java"
   if [[ ! -f "${SMOKE_SRC}" ]]; then
@@ -250,7 +293,7 @@ if [[ -n "${EXPECTED_JAVA}" ]]; then
     --security-opt=no-new-privileges:true \
     -v "${TEST_CLASSES_DIR}:/tests:ro" \
     "${IMAGE_REF}" \
-    -cp /tests SmokeTest "${EXPECTED_JAVA}"
+    -cp /tests SmokeTest "${EXPECTED_JAVA}" "${JAVA_PROFILE}"
 else
   echo "[4/5] Skipping Java runtime smoke tests (no expected-java-major provided)."
 fi

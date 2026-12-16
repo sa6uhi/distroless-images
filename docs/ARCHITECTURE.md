@@ -119,6 +119,7 @@ CI publishes all images under `ghcr.io/<owner>/distroless-images/<image>`:
 
 - **Debian (`glibc`) is the default**: `static:latest` (`debian`, `debian13`), `cc:latest` (`debian`, `debian13`), `java:latest` (`debian`, `debian13`), `java:25` (`25-debian`, `25-debian13`), `java:21` (`21-debian`, `21-debian13`), and `java:17` (`17-debian`, `17-debian13`).
 - **Alpine (`musl`) uses `alpine` tags**: `static:alpine`, `cc:alpine`, `java:25-alpine` (`alpine`), `java:21-alpine`, and `java:17-alpine`.
+- **Java runtime tiers (`extra`, `full`)**: Each Java LTS version also publishes `-extra` (fonts, `libfreetype`, `fontconfig`, `libatomic`) and `-full` (`extra` + OpenSSL `libssl3`/`libcrypto3`, plus `musl-locales` on Alpine) tags for both Debian and Alpine. See [Extending Guide](EXTENDING.md).
 - **Immutable tags**: Published builds also push date-stamped and commit-SHA tags alongside OCI digests.
 
 ### CI/CD Automation Loops
@@ -138,8 +139,8 @@ Four automated loops enforce security gates, updates, provenance, and continuous
 `tests/smoke-test.sh` enforces five verification stages on every image:
 
 1. **Image configuration and OCI labels**: Verifies `USER 65532:65532`, reports size, and requires `title`, `licenses`, and `source` OCI labels.
-2. **Filesystem hardening and scanner metadata**: Exports the rootfs via `docker create --entrypoint /bin/true`. It verifies zero SUID/SGID files, zero world-writable entries outside `/tmp`, and valid Debian or Alpine metadata without `busybox` or `apk-tools`.
+2. **Filesystem hardening and scanner metadata**: Exports the rootfs via `docker create --entrypoint /bin/true`. It verifies zero SUID/SGID files, zero world-writable entries outside `/tmp`, valid Debian or Alpine metadata without `busybox` or `apk-tools`, and profile-scoped native libraries (`minimal`, `extra`, or `full`).
 3. **Forbidden binary exclusion**: Verifies that 10 shells, package managers, and fetchers cannot execute inside the container.
-4. **Kubernetes `restricted` PSS runtime test**: Compiles and executes `SmokeTest.java` with `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=64m`, `--cap-drop=ALL`, and `--security-opt=no-new-privileges:true`.
+4. **Kubernetes `restricted` PSS runtime test**: Compiles and executes `SmokeTest.java` with `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=64m`, `--cap-drop=ALL`, and `--security-opt=no-new-privileges:true`. Font and headless AWT rendering tests run only for `extra` and `full` Java images.
 5. **Summary**: Reports pass or fail status for CI gates.
 

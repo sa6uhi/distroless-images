@@ -13,12 +13,13 @@
 #   - Enforces zero-shell / zero-package-manager invariants before exiting
 #
 # Usage:
-#   extract-apk-libs.sh [--rootfs DIR] [--mode static|cc] [--extra-pkg PKG]...
+#   extract-apk-libs.sh [--rootfs DIR] [--mode static|cc] [--profile minimal|extra|full] [--extra-pkg PKG]...
 
 set -eu
 
 ROOTFS="/rootfs"
 MODE="static"
+PROFILE="minimal"
 EXTRA_PKGS=""
 
 usage() {
@@ -26,12 +27,16 @@ usage() {
 Usage: extract-apk-libs.sh [OPTIONS]
 
 Options:
-  --rootfs DIR        Target rootfs directory (default: /rootfs)
-  --mode static|cc    Rootfs profile:
-                        static: base files, nonroot user, ca-certificates-bundle, tzdata
-                        cc:     static + musl, libgcc, libstdc++, zlib
-  --extra-pkg PKG     Extract shared libraries and apk db stanza for an additional package (repeatable)
-  -h, --help          Show this help message
+  --rootfs DIR                  Target rootfs directory (default: /rootfs)
+  --mode static|cc              Rootfs profile:
+                                  static: base files, nonroot user, ca-certificates-bundle, tzdata
+                                  cc:     static + musl, libgcc, libstdc++, zlib
+  --profile minimal|extra|full  Runtime library tier (default: minimal):
+                                  minimal: base mode only
+                                  extra:   adds freetype, fontconfig + prebuilt cache, DejaVu & Liberation fonts, libatomic
+                                  full:    extra + OpenSSL (libssl3, libcrypto3) + musl-locales
+  --extra-pkg PKG               Extract shared libraries and apk db stanza for an additional package (repeatable)
+  -h, --help                    Show this help message
 EOF
 }
 
@@ -59,6 +64,18 @@ while [ "$#" -gt 0 ]; do
       ;;
     --mode=*)
       MODE="${1#*=}"
+      shift
+      ;;
+    --profile)
+      if [ "$#" -lt 2 ]; then
+        echo "ERROR: --profile requires an argument ('minimal', 'extra', or 'full')" >&2
+        exit 1
+      fi
+      PROFILE="$2"
+      shift 2
+      ;;
+    --profile=*)
+      PROFILE="${1#*=}"
       shift
       ;;
     --extra-pkg)
@@ -96,6 +113,11 @@ done
 
 if [ "${MODE}" != "static" ] && [ "${MODE}" != "cc" ]; then
   echo "ERROR: --mode must be 'static' or 'cc' (got '${MODE}')" >&2
+  exit 1
+fi
+
+if [ "${PROFILE}" != "minimal" ] && [ "${PROFILE}" != "extra" ] && [ "${PROFILE}" != "full" ]; then
+  echo "ERROR: --profile must be 'minimal', 'extra', or 'full' (got '${PROFILE}')" >&2
   exit 1
 fi
 
@@ -314,8 +336,65 @@ verify_distroless_invariants() {
   done
 }
 
+extract_extra_profile() {
+  echo "  -> Extracting extra profile (fonts, freetype, fontconfig, libatomic)"
+  for pkg in freetype libpng libbz2 brotli-libs fontconfig libexpat libatomic; do
+    extract_lib_pkg "${pkg}"
+    SHIPPED_PKGS="${SHIPPED_PKGS} ${pkg}"
+  done
+
+  if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f
+  fi
+
+  for dir in /etc/fonts /usr/share/fontconfig /usr/share/fonts /var/cache/fontconfig; do
+    if [ -d "${dir}" ]; then
+      mkdir -p "${ROOTFS}$(dirname "${dir}")"
+      cp -a "${dir}" "${ROOTFS}${dir}"
+    fi
+  done
+
+  if [ -d "${ROOTFS}/var/cache/fontconfig" ]; then
+    chown -R 0:0 "${ROOTFS}/var/cache/fontconfig"
+    find "${ROOTFS}/var/cache/fontconfig" -type d -exec chmod 0755 {} +
+    find "${ROOTFS}/var/cache/fontconfig" -type f -exec chmod 0644 {} +
+  fi
+
+  for pkg in font-dejavu font-liberation; do
+    if apk info -e "${pkg}" >/dev/null 2>&1; then
+      SHIPPED_PKGS="${SHIPPED_PKGS} ${pkg}"
+    fi
+  done
+}
+
+extract_full_profile() {
+  echo "  -> Extracting full profile (OpenSSL shared libraries and musl locales)"
+  for pkg in libssl3 libcrypto3; do
+    extract_lib_pkg "${pkg}"
+    SHIPPED_PKGS="${SHIPPED_PKGS} ${pkg}"
+  done
+
+  if apk info -e libintl >/dev/null 2>&1; then
+    extract_lib_pkg libintl
+    SHIPPED_PKGS="${SHIPPED_PKGS} libintl"
+  fi
+
+  for dir in /usr/share/i18n/locales/musl /usr/share/locale; do
+    if [ -d "${dir}" ]; then
+      mkdir -p "${ROOTFS}$(dirname "${dir}")"
+      cp -a "${dir}" "${ROOTFS}${dir}"
+    fi
+  done
+
+  for pkg in musl-locales musl-locales-lang; do
+    if apk info -e "${pkg}" >/dev/null 2>&1; then
+      SHIPPED_PKGS="${SHIPPED_PKGS} ${pkg}"
+    fi
+  done
+}
+
 # --- Main ---
-echo "==> Building '${MODE}' Alpine distroless rootfs at '${ROOTFS}'"
+echo "==> Building '${MODE}' (profile: ${PROFILE}) Alpine distroless rootfs at '${ROOTFS}'"
 
 init_base_rootfs
 extract_ca_certificates
@@ -330,6 +409,14 @@ if [ "${MODE}" = "cc" ]; then
   done
 fi
 
+if [ "${PROFILE}" = "extra" ] || [ "${PROFILE}" = "full" ]; then
+  extract_extra_profile
+fi
+
+if [ "${PROFILE}" = "full" ]; then
+  extract_full_profile
+fi
+
 if [ -n "${EXTRA_PKGS}" ]; then
   for pkg in ${EXTRA_PKGS}; do
     extract_lib_pkg "${pkg}"
@@ -339,4 +426,4 @@ fi
 
 write_apk_db
 verify_distroless_invariants
-echo "==> Successfully assembled '${MODE}' Alpine distroless rootfs at '${ROOTFS}'"
+echo "==> Successfully assembled '${MODE}' (profile: ${PROFILE}) Alpine distroless rootfs at '${ROOTFS}'"
