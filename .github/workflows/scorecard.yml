@@ -38,7 +38,7 @@ jobs:
           publish_results: true
 
       - name: Upload Scorecard SARIF report to GitHub Security
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         continue-on-error: true
         with:
           sarif_file: results.sarif
