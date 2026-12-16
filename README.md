@@ -23,7 +23,7 @@ Read the [Architecture Guide](docs/ARCHITECTURE.md) for layout and build interna
 
 ## Available Images
 
-All 10 images default to `USER 65532:65532`. Replace `<owner>` with the repository owner or your registry namespace.
+All 10 images default to `USER 65532:65532` and publish under `ghcr.io/sa6uhi/distroless-images`.
 
 - Use **`static`** for statically linked binaries (for example, Go with `CGO_ENABLED=0` or static Rust `musl` binaries).
 - Use **`cc`** for dynamically linked binaries that require `libc`, `libgcc`, `libstdc++`, or `zlib` (for example, C, C++, dynamic Rust, or Go with `CGO_ENABLED=1`).
@@ -31,16 +31,16 @@ All 10 images default to `USER 65532:65532`. Replace `<owner>` with the reposito
 
 | Image Tag (GHCR) | OS Variant | Platforms | Dockerfile | Contents |
 | :--- | :--- | :--- | :--- | :--- |
-| `ghcr.io/<owner>/distroless-images/static:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/static/debian/Dockerfile`](images/base/static/debian/Dockerfile) | `ca-certificates`, `tzdata`, `/etc/{passwd,group,nsswitch.conf,os-release}`, `/tmp`, `/var/lib/dpkg/status.d` |
-| `ghcr.io/<owner>/distroless-images/static:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/static/alpine/Dockerfile`](images/base/static/alpine/Dockerfile) | `ca-certificates-bundle`, `tzdata`, `/etc/{passwd,group,alpine-release,os-release}`, `/tmp`, `/lib/apk/db/installed` |
-| `ghcr.io/<owner>/distroless-images/cc:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/debian/Dockerfile`](images/base/cc/debian/Dockerfile) | `static:latest`, `libc6` (`glibc`), `libgcc-s1`, `libstdc++6`, `zlib1g`, dynamic linker |
-| `ghcr.io/<owner>/distroless-images/cc:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/alpine/Dockerfile`](images/base/cc/alpine/Dockerfile) | `static:alpine`, `musl`, `libgcc`, `libstdc++`, `zlib` |
-| `ghcr.io/<owner>/distroless-images/java:25` (`latest`, `25-debian`, `25-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:25-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:21` (`21-debian`, `21-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:21-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:17` (`17-debian`, `17-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
-| `ghcr.io/<owner>/distroless-images/java:17-alpine` | Alpine 3.25 (`musl`) | `linux/amd64` only | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/static:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/static/debian/Dockerfile`](images/base/static/debian/Dockerfile) | `ca-certificates`, `tzdata`, `/etc/{passwd,group,nsswitch.conf,os-release}`, `/tmp`, `/var/lib/dpkg/status.d` |
+| `ghcr.io/sa6uhi/distroless-images/static:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/static/alpine/Dockerfile`](images/base/static/alpine/Dockerfile) | `ca-certificates-bundle`, `tzdata`, `/etc/{passwd,group,alpine-release,os-release}`, `/tmp`, `/lib/apk/db/installed` |
+| `ghcr.io/sa6uhi/distroless-images/cc:latest` (`debian`, `debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/debian/Dockerfile`](images/base/cc/debian/Dockerfile) | `static:latest`, `libc6` (`glibc`), `libgcc-s1`, `libstdc++6`, `zlib1g`, dynamic linker |
+| `ghcr.io/sa6uhi/distroless-images/cc:alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/base/cc/alpine/Dockerfile`](images/base/cc/alpine/Dockerfile) | `static:alpine`, `musl`, `libgcc`, `libstdc++`, `zlib` |
+| `ghcr.io/sa6uhi/distroless-images/java:25` (`latest`, `25-debian`, `25-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/java:25-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 25 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/java:21` (`21-debian`, `21-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/java:21-alpine` | Alpine 3.25 (`musl`) | `linux/amd64`, `linux/arm64` | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 21 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/java:17` (`17-debian`, `17-debian13`) | Debian 13 (`trixie`) | `linux/amd64`, `linux/arm64` | [`images/java/debian/Dockerfile`](images/java/debian/Dockerfile) | `cc:latest`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
+| `ghcr.io/sa6uhi/distroless-images/java:17-alpine` | Alpine 3.25 (`musl`) | `linux/amd64` only | [`images/java/alpine/Dockerfile`](images/java/alpine/Dockerfile) | `cc:alpine`, custom `jlink` Temurin JRE 17 LTS (`JAVA_HOME=/opt/java/jre`) |
 
 > **Note (`java:17-alpine`):** Upstream `eclipse-temurin:17-jdk-alpine` supports `linux/amd64` only. The other 9 images publish both `linux/amd64` and `linux/arm64`.
 
@@ -90,7 +90,7 @@ RUN mvn -B package -DskipTests
 
 # --- Runtime stage (distroless) ---
 # Replace :25 with :25-alpine to use the Alpine (musl) variant
-FROM ghcr.io/<owner>/distroless-images/java:25
+FROM ghcr.io/sa6uhi/distroless-images/java:25
 
 WORKDIR /app
 COPY --from=builder --chown=65532:65532 /src/target/app.jar /app/app.jar
@@ -117,7 +117,7 @@ COPY src src
 RUN gradle --no-daemon bootJar -x test
 
 # --- Runtime stage (distroless) ---
-FROM ghcr.io/<owner>/distroless-images/java:25
+FROM ghcr.io/sa6uhi/distroless-images/java:25
 
 WORKDIR /app
 COPY --from=builder --chown=65532:65532 /src/build/libs/app.jar /app/app.jar
@@ -145,7 +145,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server 
 
 # --- Runtime stage (distroless) ---
 # Replace :latest with :alpine to use the Alpine variant
-FROM ghcr.io/<owner>/distroless-images/static:latest
+FROM ghcr.io/sa6uhi/distroless-images/static:latest
 
 COPY --from=builder --chown=65532:65532 /out/server /server
 
@@ -155,7 +155,7 @@ EXPOSE 8080
 ENTRYPOINT ["/server"]
 ```
 
-Replace `<owner>` with the repository owner or your registry namespace. Use `:21`, `:21-alpine`, `:17`, or `:17-alpine` to target earlier Java LTS versions.
+Use `:21`, `:21-alpine`, `:17`, or `:17-alpine` to target earlier Java LTS versions.
 
 ---
 
@@ -174,25 +174,25 @@ Verify image signatures, SPDX SBOM attestations, and SLSA provenance before depl
 # Verify Cosign keyless signature (Debian default and Alpine)
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
-  ghcr.io/<owner>/distroless-images/java:25
+  --certificate-identity-regexp "^https://github.com/sa6uhi/distroless-images/" \
+  ghcr.io/sa6uhi/distroless-images/java:25
 
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
-  ghcr.io/<owner>/distroless-images/java:25-alpine
+  --certificate-identity-regexp "^https://github.com/sa6uhi/distroless-images/" \
+  ghcr.io/sa6uhi/distroless-images/java:25-alpine
 
 # Verify Cosign SPDX SBOM attestation
 cosign verify-attestation \
   --type spdxjson \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp "^https://github.com/<owner>/distroless-images/" \
-  ghcr.io/<owner>/distroless-images/java:25
+  --certificate-identity-regexp "^https://github.com/sa6uhi/distroless-images/" \
+  ghcr.io/sa6uhi/distroless-images/java:25
 
 # Verify GitHub SLSA Build Provenance
 gh attestation verify \
-  oci://ghcr.io/<owner>/distroless-images/java:25 \
-  --repo <owner>/distroless-images
+  oci://ghcr.io/sa6uhi/distroless-images/java:25 \
+  --repo sa6uhi/distroless-images
 ```
 
 ---
