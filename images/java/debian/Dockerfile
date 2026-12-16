@@ -105,6 +105,7 @@ ENV JAVA_HOME=/opt/java/jre \
     PATH=/opt/java/jre/bin \
     LANG=C.UTF-8 \
     HOME=/home/nonroot \
+    XDG_CACHE_HOME=/tmp \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /app
