@@ -4,6 +4,14 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".github/dependabot.yml"
+      - ".github/workflows/pr.yml"
+      - ".github/workflows/auto-update.yml"
+      - ".github/workflows/scorecard.yml"
     tags:
       - "v*"
   schedule:
@@ -146,6 +154,7 @@ jobs:
       - name: Resolve base and runtime image references from versions.json
         id: resolve
         env:
+          MATRIX_NAME: ${{ matrix.name }}
           IMAGE_REPO: ${{ matrix.image_repo }}
           VARIANT: ${{ matrix.variant }}
           RUNTIME: ${{ matrix.runtime }}
@@ -168,6 +177,7 @@ jobs:
 
           repo_lower="${GITHUB_REPOSITORY,,}"
           image_name="${REGISTRY}/${repo_lower}/${IMAGE_REPO}"
+          cache_ref="${REGISTRY}/${repo_lower}/buildcache:${MATRIX_NAME}"
 
           runtime_ref=""
           if [[ -n "$RUNTIME" ]]; then
@@ -178,6 +188,7 @@ jobs:
 
           {
             echo "image_name=${image_name}"
+            echo "cache_ref=${cache_ref}"
             echo "base_ref=${base_ref}"
             echo "runtime_ref=${runtime_ref}"
             echo "build_args<<EOF"
@@ -201,6 +212,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Resolved image: ${image_name} (${VARIANT})"
+          echo "cache_ref=${cache_ref}"
           echo "base_ref=${base_ref}"
           if [[ -n "$runtime_ref" ]]; then
             echo "runtime_ref=${runtime_ref}"
@@ -253,8 +265,8 @@ jobs:
           provenance: mode=max
           sbom: true
           no-cache: ${{ github.event_name == 'schedule' }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=registry,ref=${{ steps.resolve.outputs.cache_ref }}
+          cache-to: type=registry,ref=${{ steps.resolve.outputs.cache_ref }},mode=max,oci-mediatypes=true,image-manifest=true
 
       - name: Pull and smoke-test published image
         env:
