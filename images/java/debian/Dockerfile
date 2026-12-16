@@ -17,6 +17,7 @@
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG JDK_IMAGE=eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 ARG JAVA_VERSION=25
+ARG JAVA_PROFILE=minimal
 ARG JLINK_MODULES=ALL-MODULE-PATH
 
 # -----------------------------------------------------------------------------
@@ -38,6 +39,7 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM ${DEBIAN_IMAGE} AS rootfs
 
+ARG JAVA_PROFILE=minimal
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN set -eux; \
@@ -49,6 +51,20 @@ RUN set -eux; \
       libgcc-s1 \
       libstdc++6 \
       zlib1g; \
+    if [ "${JAVA_PROFILE}" = "extra" ] || [ "${JAVA_PROFILE}" = "full" ]; then \
+      apt-get install -y --no-install-recommends \
+        libfreetype6 \
+        libfontconfig1 \
+        fontconfig-config \
+        fontconfig \
+        fonts-dejavu-core \
+        fonts-liberation \
+        libatomic1; \
+    fi; \
+    if [ "${JAVA_PROFILE}" = "full" ]; then \
+      apt-get install -y --no-install-recommends \
+        libssl3t64; \
+    fi; \
     update-ca-certificates; \
     rm -rf /var/lib/apt/lists/*
 
@@ -56,7 +72,7 @@ COPY scripts/extract-deb-libs.sh /usr/local/bin/extract-deb-libs.sh
 
 RUN set -eux; \
     chmod +x /usr/local/bin/extract-deb-libs.sh; \
-    /usr/local/bin/extract-deb-libs.sh --rootfs /rootfs --mode cc; \
+    /usr/local/bin/extract-deb-libs.sh --rootfs /rootfs --mode cc --profile "${JAVA_PROFILE}"; \
     # Immutable application directory owned by root:root (0755)
     mkdir -p /rootfs/app; \
     chown 0:0 /rootfs/app; \
@@ -70,15 +86,17 @@ FROM scratch
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG JDK_IMAGE=eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 ARG JAVA_VERSION=25
+ARG JAVA_PROFILE=minimal
 
 LABEL org.opencontainers.image.title="distroless-java" \
-      org.opencontainers.image.description="Minimal non-root FROM scratch Java ${JAVA_VERSION} runtime image built with jlink on a Debian Trixie cc rootfs." \
+      org.opencontainers.image.description="Minimal non-root FROM scratch Java ${JAVA_VERSION} (${JAVA_PROFILE}) runtime image built with jlink on a Debian Trixie cc rootfs." \
       org.opencontainers.image.version="${JAVA_VERSION}" \
       org.opencontainers.image.source="https://github.com/sa6uhi/distroless-images" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.vendor="distroless-images" \
       org.opencontainers.image.base.name="${DEBIAN_IMAGE}" \
-      org.distroless-images.jdk.source="${JDK_IMAGE}"
+      org.distroless-images.jdk.source="${JDK_IMAGE}" \
+      org.distroless-images.java.profile="${JAVA_PROFILE}"
 
 COPY --from=rootfs /rootfs /
 COPY --from=jdk /opt/java/jre /opt/java/jre
@@ -87,6 +105,7 @@ ENV JAVA_HOME=/opt/java/jre \
     PATH=/opt/java/jre/bin \
     LANG=C.UTF-8 \
     HOME=/home/nonroot \
+    XDG_CACHE_HOME=/tmp \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /app

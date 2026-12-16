@@ -11,12 +11,13 @@
 #   - Enforces zero-shell / zero-package-manager invariants before exiting
 #
 # Usage:
-#   extract-deb-libs.sh [--rootfs DIR] [--mode static|cc] [--extra-pkg PKG]...
+#   extract-deb-libs.sh [--rootfs DIR] [--mode static|cc] [--profile minimal|extra|full] [--extra-pkg PKG]...
 
 set -euo pipefail
 
 ROOTFS="/rootfs"
 MODE="static"
+PROFILE="minimal"
 EXTRA_PKGS=()
 
 usage() {
@@ -24,12 +25,16 @@ usage() {
 Usage: extract-deb-libs.sh [OPTIONS]
 
 Options:
-  --rootfs DIR        Target rootfs directory (default: /rootfs)
-  --mode static|cc    Rootfs profile:
-                        static: base files, nonroot user, ca-certificates, tzdata
-                        cc:     static + libc6, libgcc-s1, libstdc++6, zlib1g, dynamic linker
-  --extra-pkg PKG     Extract shared libraries and dpkg status for an additional package (repeatable)
-  -h, --help          Show this help message
+  --rootfs DIR                  Target rootfs directory (default: /rootfs)
+  --mode static|cc              Rootfs profile:
+                                  static: base files, nonroot user, ca-certificates, tzdata
+                                  cc:     static + libc6, libgcc-s1, libstdc++6, zlib1g, dynamic linker
+  --profile minimal|extra|full  Runtime library tier (default: minimal):
+                                  minimal: base mode only
+                                  extra:   adds libfreetype, fontconfig + prebuilt cache, DejaVu & Liberation fonts, libatomic
+                                  full:    extra + OpenSSL (libssl3t64)
+  --extra-pkg PKG               Extract shared libraries and dpkg status for an additional package (repeatable)
+  -h, --help                    Show this help message
 EOF
 }
 
@@ -41,6 +46,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --mode)
       MODE="$2"
+      shift 2
+      ;;
+    --profile)
+      PROFILE="$2"
       shift 2
       ;;
     --extra-pkg)
@@ -61,6 +70,11 @@ done
 
 if [[ "${MODE}" != "static" && "${MODE}" != "cc" ]]; then
   echo "ERROR: --mode must be 'static' or 'cc' (got '${MODE}')" >&2
+  exit 1
+fi
+
+if [[ "${PROFILE}" != "minimal" && "${PROFILE}" != "extra" && "${PROFILE}" != "full" ]]; then
+  echo "ERROR: --profile must be 'minimal', 'extra', or 'full' (got '${PROFILE}')" >&2
   exit 1
 fi
 
@@ -287,26 +301,83 @@ verify_distroless_invariants() {
   done
 }
 
+extract_extra_profile() {
+  echo "  -> Extracting extra profile (fonts, freetype, fontconfig, libatomic)"
+  local extra_lib_pkgs=(
+    libfreetype6
+    libpng16-16t64
+    libbz2-1.0
+    libbrotli1
+    libfontconfig1
+    libexpat1
+    libatomic1
+  )
+  local pkg
+  for pkg in "${extra_lib_pkgs[@]}"; do
+    extract_lib_pkg "${pkg}"
+  done
+
+  if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f
+  fi
+
+  local dir
+  for dir in /etc/fonts /usr/share/fontconfig /usr/share/fonts /var/cache/fontconfig; do
+    if [[ -d "${dir}" ]]; then
+      mkdir -p "${ROOTFS}$(dirname "${dir}")"
+      cp -a "${dir}" "${ROOTFS}${dir}"
+    fi
+  done
+
+  if [[ -d "${ROOTFS}/var/cache/fontconfig" ]]; then
+    chown -R 0:0 "${ROOTFS}/var/cache/fontconfig"
+    find "${ROOTFS}/var/cache/fontconfig" -type d -exec chmod 0755 {} +
+    find "${ROOTFS}/var/cache/fontconfig" -type f -exec chmod 0644 {} +
+  fi
+
+  for pkg in fontconfig-config fonts-dejavu-core fonts-liberation; do
+    record_dpkg_status "${pkg}"
+  done
+}
+
+extract_full_profile() {
+  echo "  -> Extracting full profile (OpenSSL shared libraries)"
+  extract_lib_pkg libssl3t64
+}
+
 # --- Main ---
 init_base_rootfs
 extract_ca_certificates
 extract_tzdata
+
+need_ldconfig=false
 
 if [[ "${MODE}" == "cc" ]]; then
   CC_PKGS=(libc6 libgcc-s1 libstdc++6 zlib1g)
   for pkg in "${CC_PKGS[@]}"; do
     extract_lib_pkg "${pkg}"
   done
-  configure_ld_cache
+  need_ldconfig=true
+fi
+
+if [[ "${PROFILE}" == "extra" || "${PROFILE}" == "full" ]]; then
+  extract_extra_profile
+  need_ldconfig=true
+fi
+
+if [[ "${PROFILE}" == "full" ]]; then
+  extract_full_profile
+  need_ldconfig=true
 fi
 
 for pkg in "${EXTRA_PKGS[@]}"; do
   extract_lib_pkg "${pkg}"
+  need_ldconfig=true
 done
 
-if [[ "${#EXTRA_PKGS[@]}" -gt 0 ]]; then
+if [[ "${need_ldconfig}" == "true" ]]; then
   configure_ld_cache
 fi
 
 verify_distroless_invariants
-echo "==> Successfully assembled '${MODE}' distroless rootfs at '${ROOTFS}'"
+echo "==> Successfully assembled '${MODE}' (profile: ${PROFILE}) distroless rootfs at '${ROOTFS}'"

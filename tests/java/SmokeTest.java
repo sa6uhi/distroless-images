@@ -1,3 +1,9 @@
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -6,6 +12,7 @@ import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.List;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
@@ -14,7 +21,7 @@ import javax.net.ssl.X509TrustManager;
 /**
  * Runtime smoke test executed inside distroless Java images.
  *
- * Usage: java -cp /tests SmokeTest <expected-java-major>
+ * Usage: java -cp /tests SmokeTest <expected-java-major> [minimal|extra|full]
  */
 public final class SmokeTest {
 
@@ -28,8 +35,9 @@ public final class SmokeTest {
 
     public static void main(String[] args) throws Exception {
         String expectedMajor = args.length > 0 ? args[0].trim() : null;
+        String profile = args.length > 1 ? args[1].trim() : "minimal";
 
-        System.out.println("=== Distroless Java Runtime Smoke Test ===");
+        System.out.println("=== Distroless Java Runtime Smoke Test (profile=" + profile + ") ===");
 
         checkJavaVersion(expectedMajor);
         checkNonRootUid();
@@ -37,6 +45,10 @@ public final class SmokeTest {
         checkTmpWritable();
         checkTimezoneData();
         checkCaCertificates();
+
+        if ("extra".equals(profile) || "full".equals(profile)) {
+            checkHeadlessFontsAndRendering();
+        }
 
         System.out.println("=== ALL SMOKE TESTS PASSED ===");
     }
@@ -157,6 +169,42 @@ public final class SmokeTest {
         }
 
         pass("CA certificates verified: " + issuers.length + " trusted root CAs loaded (offline PKIX)");
+    }
+
+    private static void checkHeadlessFontsAndRendering() {
+        System.setProperty("java.awt.headless", "true");
+        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        String[] families = ge.getAvailableFontFamilyNames();
+        if (families == null || families.length == 0) {
+            fail("No system font families discovered via fontconfig");
+        }
+
+        List<String> familyList = Arrays.asList(families);
+        boolean hasDejaVu = familyList.stream().anyMatch(f -> f.toLowerCase().contains("dejavu"));
+        boolean hasLiberation = familyList.stream().anyMatch(f -> f.toLowerCase().contains("liberation"));
+        if (!hasDejaVu || !hasLiberation) {
+            fail("Expected DejaVu and Liberation font families, found: " + familyList);
+        }
+
+        BufferedImage image = new BufferedImage(240, 60, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2d = image.createGraphics();
+        try {
+            g2d.setColor(Color.WHITE);
+            g2d.fillRect(0, 0, 240, 60);
+            g2d.setColor(Color.BLACK);
+            Font font = new Font("DejaVu Sans", Font.PLAIN, 14);
+            g2d.setFont(font);
+            FontMetrics metrics = g2d.getFontMetrics();
+            int width = metrics.stringWidth("Distroless PDF & POI OK");
+            if (width <= 0) {
+                fail("FontMetrics.stringWidth returned non-positive width: " + width);
+            }
+            g2d.drawString("Distroless PDF & POI OK", 10, 35);
+            pass("Headless AWT fonts and rendering verified (" + families.length
+                + " families, DejaVu + Liberation, width=" + width + "px)");
+        } finally {
+            g2d.dispose();
+        }
     }
 
     private static void pass(String message) {

@@ -7,6 +7,7 @@
 #                  (default: empty -> local native `docker build`)
 #   PUSH           Set to 1 to push multi-arch images when PLATFORMS is set (default: 0)
 #   JLINK_MODULES  Modules passed to jlink for Java images (default: ALL-MODULE-PATH)
+#   JAVA_PROFILE   Java runtime profile: minimal, extra, or full (default: minimal)
 
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
@@ -16,6 +17,13 @@ TAG_PREFIX    ?=
 PLATFORMS     ?=
 PUSH          ?= 0
 JLINK_MODULES ?= ALL-MODULE-PATH
+JAVA_PROFILE  ?= minimal
+
+ifeq ($(JAVA_PROFILE),minimal)
+  JAVA_PROFILE_SUFFIX :=
+else
+  JAVA_PROFILE_SUFFIX := -$(JAVA_PROFILE)
+endif
 
 VERSIONS_FILE := versions.json
 
@@ -34,29 +42,29 @@ JAVA_25_JDK_ALPINE := $(shell jq -r 'if (.runtimes.java["25"].alpine.digest // "
 # Local image tags
 IMAGE_STATIC_DEBIAN  := $(REGISTRY)/static:$(TAG_PREFIX)latest
 IMAGE_CC_DEBIAN      := $(REGISTRY)/cc:$(TAG_PREFIX)latest
-IMAGE_JAVA_17_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)17
-IMAGE_JAVA_21_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)21
-IMAGE_JAVA_25_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)25
+IMAGE_JAVA_17_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)17$(JAVA_PROFILE_SUFFIX)
+IMAGE_JAVA_21_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)21$(JAVA_PROFILE_SUFFIX)
+IMAGE_JAVA_25_DEBIAN := $(REGISTRY)/java:$(TAG_PREFIX)25$(JAVA_PROFILE_SUFFIX)
 
 IMAGE_STATIC_ALPINE  := $(REGISTRY)/static:$(TAG_PREFIX)alpine
 IMAGE_CC_ALPINE      := $(REGISTRY)/cc:$(TAG_PREFIX)alpine
-IMAGE_JAVA_17_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)17-alpine
-IMAGE_JAVA_21_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)21-alpine
-IMAGE_JAVA_25_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)25-alpine
+IMAGE_JAVA_17_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)17$(JAVA_PROFILE_SUFFIX)-alpine
+IMAGE_JAVA_21_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)21$(JAVA_PROFILE_SUFFIX)-alpine
+IMAGE_JAVA_25_ALPINE := $(REGISTRY)/java:$(TAG_PREFIX)25$(JAVA_PROFILE_SUFFIX)-alpine
 
 DEBIAN_TEST_TARGETS := \
 	"$(IMAGE_STATIC_DEBIAN)" \
 	"$(IMAGE_CC_DEBIAN)" \
-	"$(IMAGE_JAVA_17_DEBIAN)|17" \
-	"$(IMAGE_JAVA_21_DEBIAN)|21" \
-	"$(IMAGE_JAVA_25_DEBIAN)|25"
+	"$(IMAGE_JAVA_17_DEBIAN)|17|$(JAVA_PROFILE)" \
+	"$(IMAGE_JAVA_21_DEBIAN)|21|$(JAVA_PROFILE)" \
+	"$(IMAGE_JAVA_25_DEBIAN)|25|$(JAVA_PROFILE)"
 
 ALPINE_TEST_TARGETS := \
 	"$(IMAGE_STATIC_ALPINE)" \
 	"$(IMAGE_CC_ALPINE)" \
-	"$(IMAGE_JAVA_17_ALPINE)|17" \
-	"$(IMAGE_JAVA_21_ALPINE)|21" \
-	"$(IMAGE_JAVA_25_ALPINE)|25"
+	"$(IMAGE_JAVA_17_ALPINE)|17|$(JAVA_PROFILE)" \
+	"$(IMAGE_JAVA_21_ALPINE)|21|$(JAVA_PROFILE)" \
+	"$(IMAGE_JAVA_25_ALPINE)|25|$(JAVA_PROFILE)"
 
 # Select docker build vs docker buildx build based on PLATFORMS
 ifeq ($(strip $(PLATFORMS)),)
@@ -75,15 +83,11 @@ define RUN_SMOKE_TESTS
 	@set -euo pipefail; \
 	tested=0; \
 	for entry in $(1); do \
-		ref="$${entry%%|*}"; \
-		major="$${entry#*|}"; \
-		if [ "$$major" = "$$entry" ]; then \
-			major=""; \
-		fi; \
+		IFS='|' read -r ref major profile <<< "$$entry"; \
 		if docker image inspect "$$ref" >/dev/null 2>&1; then \
 			tested=$$((tested + 1)); \
 			if [ -n "$$major" ]; then \
-				./tests/smoke-test.sh "$$ref" "$$major"; \
+				./tests/smoke-test.sh "$$ref" "$$major" "$${profile:-minimal}"; \
 			else \
 				./tests/smoke-test.sh "$$ref"; \
 			fi; \
@@ -147,6 +151,7 @@ build-java-17-debian: ## Build distroless Java 17 runtime image (Debian)
 		--build-arg DEBIAN_IMAGE="$(DEBIAN_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_17_JDK_DEBIAN)" \
 		--build-arg JAVA_VERSION=17 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_17_DEBIAN)" \
 		.
@@ -157,6 +162,7 @@ build-java-21-debian: ## Build distroless Java 21 runtime image (Debian)
 		--build-arg DEBIAN_IMAGE="$(DEBIAN_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_21_JDK_DEBIAN)" \
 		--build-arg JAVA_VERSION=21 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_21_DEBIAN)" \
 		.
@@ -167,6 +173,7 @@ build-java-25-debian: ## Build distroless Java 25 LTS runtime image (Debian)
 		--build-arg DEBIAN_IMAGE="$(DEBIAN_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_25_JDK_DEBIAN)" \
 		--build-arg JAVA_VERSION=25 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_25_DEBIAN)" \
 		.
@@ -203,6 +210,7 @@ build-java-17-alpine: ## Build distroless Java 17 runtime image (Alpine)
 		--build-arg ALPINE_IMAGE="$(ALPINE_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_17_JDK_ALPINE)" \
 		--build-arg JAVA_VERSION=17 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_17_ALPINE)" \
 		.
@@ -213,6 +221,7 @@ build-java-21-alpine: ## Build distroless Java 21 runtime image (Alpine)
 		--build-arg ALPINE_IMAGE="$(ALPINE_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_21_JDK_ALPINE)" \
 		--build-arg JAVA_VERSION=21 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_21_ALPINE)" \
 		.
@@ -223,6 +232,7 @@ build-java-25-alpine: ## Build distroless Java 25 LTS runtime image (Alpine)
 		--build-arg ALPINE_IMAGE="$(ALPINE_IMAGE)" \
 		--build-arg JDK_IMAGE="$(JAVA_25_JDK_ALPINE)" \
 		--build-arg JAVA_VERSION=25 \
+		--build-arg JAVA_PROFILE="$(JAVA_PROFILE)" \
 		--build-arg JLINK_MODULES="$(JLINK_MODULES)" \
 		-t "$(IMAGE_JAVA_25_ALPINE)" \
 		.
