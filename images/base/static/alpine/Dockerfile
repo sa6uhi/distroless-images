@@ -14,7 +14,7 @@
 # Build from repository root:
 #   docker build -f images/base/static/alpine/Dockerfile -t local/distroless/static:alpine .
 
-ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+ARG ALPINE_IMAGE=alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 FROM ${ALPINE_IMAGE} AS rootfs
 
@@ -34,7 +34,7 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM scratch
 
-ARG ALPINE_IMAGE=alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+ARG ALPINE_IMAGE=alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 LABEL org.opencontainers.image.title="distroless-static" \
       org.opencontainers.image.description="Minimal non-root FROM scratch base image for statically linked binaries (Alpine Linux CA certs, tzdata, apk db metadata)." \
