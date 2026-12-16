@@ -126,11 +126,11 @@ CI publishes all images under `ghcr.io/<owner>/distroless-images/<image>`:
 Four automated loops enforce security gates, updates, provenance, and continuous auditing:
 
 1. **Untrusted PR validation (`.github/workflows/pr.yml`, `PR Validation & Security Scans`)**: Runs with `contents: read` only and read-only cache (`cache-from`, no `cache-to`). Runs `hadolint`, `shellcheck -S warning`, `actionlint`, `zizmor`, Trivy repo scans, and policy checks. Builds images for `linux/amd64`, runs `./tests/smoke-test.sh`, and runs dual CVE scans (Trivy and Grype). Exposes `PR Gate (All Checks)`, which `main` branch protection requires.
-2. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`) with a 7-day `cooldown`.
+2. **Daily digest updates (`01:30 UTC`) and Dependabot (`.github/workflows/auto-update.yml`, `.github/dependabot.yml`)**: `update-versions.sh` refreshes upstream base and JDK digests daily and opens a PR using `AUTO_UPDATE_TOKEN` (when configured) so PR checks run automatically. Dependabot groups GitHub Actions SHA updates weekly (`Monday 04:00 UTC`) with a 7-day `cooldown`.
 3. **Trusted build, sign, and release (`.github/workflows/build-and-publish.yml`, `Build, Sign, and Release Images`)**: Runs only on `main`, `v*` tags, `schedule` (`03:00 UTC`), and `workflow_dispatch`.
-   - **Build, test, and dual scan**: Builds target architectures, pulls each digest for `./tests/smoke-test.sh`, and runs both Trivy and Grype CVE scans.
+   - **Build, test, and dual scan**: Builds target architectures (with `no-cache` on `schedule` runs to fetch OS package fixes), pulls each digest for `./tests/smoke-test.sh`, and runs both Trivy and Grype CVE scans.
    - **Provenance and signing**: Generates SPDX SBOMs, signs with Cosign OIDC, attaches Cosign SPDX SBOM attestations, and attaches GitHub SLSA Build Provenance (active when public).
-   - **Releases**: Publishes GitHub Releases with `sbom-*.spdx.json` files on `main`, `v*` tags, and manual runs. Scheduled runs skip release creation.
+   - **Releases**: Publishes GitHub Releases with `sbom-*.spdx.json` files on `main`, scheduled rebuilds, `v*` tags, and manual runs.
 4. **Supply-chain controls and audit (`.github/workflows/scorecard.yml`, `harden-runner`)**: Workflows verify SHA-256 checksums for downloaded CI tools and configure `harden-runner` and OpenSSF Scorecard (both active when public, weekly on `Monday 05:15 UTC` and on pushes to `main`).
 
 ### Runtime Hardening Suite (`tests/smoke-test.sh`)

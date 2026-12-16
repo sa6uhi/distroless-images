@@ -252,6 +252,7 @@ jobs:
           build-args: ${{ steps.resolve.outputs.build_args }}
           provenance: mode=max
           sbom: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
@@ -404,15 +405,13 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Release job: creates a GitHub Release with SPDX SBOMs and signed digest
-  # table on pushes to main, v* tags, or manual workflow_dispatch runs.
-  # Nightly scheduled rebuilds skip GitHub Release creation to avoid release spam.
+  # table on pushes to main, scheduled rebuilds, v* tags, or manual runs.
   # ---------------------------------------------------------------------------
   release:
     name: Create GitHub Release
     needs: build
     if: >-
-      github.event_name != 'schedule' &&
-      (github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+      github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
