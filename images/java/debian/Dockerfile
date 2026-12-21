@@ -14,7 +14,7 @@
 #     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk \
 #     -t local/distroless/java:25 .
 
-ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
 ARG JDK_IMAGE=eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 ARG JAVA_VERSION=25
 ARG JAVA_PROFILE=minimal
@@ -83,7 +83,7 @@ RUN set -eux; \
 # -----------------------------------------------------------------------------
 FROM scratch
 
-ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
 ARG JDK_IMAGE=eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 ARG JAVA_VERSION=25
 ARG JAVA_PROFILE=minimal
