@@ -1,28 +1,28 @@
 # Extending Distroless Images
 
-This guide explains the three Java runtime tiers, multi-stage library overlays, and runtime temporary directory rules for native JNI libraries.
+This guide covers the Java runtime tiers, how to add native libraries to an image, and JNI libraries with `/tmp`.
 
 ---
 
 ## Java Runtime Tiers
 
-All Java tiers end with `FROM scratch`, run as `USER 65532:65532`, and exclude shells and package managers. Choose the smallest tier that satisfies your application dependencies.
+All tiers use `FROM scratch`, run as `65532:65532`, and contain no shell. Use the smallest tier that your application needs.
 
-| Tier | GHCR Tags (Java 25 Example) | Included Native Libraries | Intended Workloads |
+| Tier | Tags (Java 25) | Adds | Use for |
 | :--- | :--- | :--- | :--- |
-| **Default (`minimal`)** | `java:25`, `java:25-alpine` | `cc` (`libc`, `libgcc`, `libstdc++`, `zlib`) + Temurin `jlink` JRE | Headless microservices, REST/gRPC APIs, Kafka workers |
-| **`extra`** | `java:25-extra`, `java:25-extra-alpine` | Default + `libfreetype`, `fontconfig` (prebuilt cache), DejaVu and Liberation fonts, `libatomic` | OpenPDF, iText, Apache POI, JasperReports, PDFBox, `ImageIO` |
-| **`full`** | `java:25-full`, `java:25-full-alpine` | `extra` + OpenSSL (`libssl3`, `libcrypto3`) and `musl-locales` (Alpine) | Native TLS/OpenSSL JNI (Netty `tcnative`, Tomcat Native, native DB drivers) |
+| Default | `java:25`, `java:25-alpine` | `cc` + Temurin `jlink` JRE | Headless services, REST and gRPC APIs, Kafka workers |
+| `extra` | `java:25-extra`, `java:25-extra-alpine` | `libfreetype`, `fontconfig` (prebuilt cache), DejaVu and Liberation fonts, `libatomic` | OpenPDF, iText, Apache POI, JasperReports, PDFBox, `ImageIO` |
+| `full` | `java:25-full`, `java:25-full-alpine` | `extra` + OpenSSL (`libssl3`, `libcrypto3`), and `musl-locales` on Alpine | Netty `tcnative`, Tomcat Native, native database drivers |
 
-The same `-extra` and `-full` tags exist for Java 21 and Java 17 on both Debian and Alpine.
+Java 17 and 21 have the same tiers.
 
 ---
 
-## Adding App-Specific Native Libraries (Multi-Stage Overlay)
+## Adding Native Libraries
 
-Do not add specialized native libraries (such as `libpq5`, `libgomp1`, `libsqlite3`, `ffmpeg`, or `tesseract`) to shared base images. Instead, install the required package in a matching builder stage and copy the files into your final image.
+Do not add app-specific libraries (for example, `libpq5`, `libgomp1`, or `ffmpeg`) to the shared images. Install the package in a builder stage and copy its files into your image. Use the same OS as the runtime image (`debian:trixie-slim` or `alpine:3.25`).
 
-### Example: Adding `libpq5` on Debian 13
+Example: `libpq5` on Debian 13. The `status.d` entry lets CVE scanners see the package.
 
 ```dockerfile
 # syntax=docker/dockerfile:1
@@ -43,36 +43,17 @@ COPY --chown=65532:65532 target/app.jar /app/app.jar
 CMD ["-jar", "/app/app.jar"]
 ```
 
-Always match the builder OS to the runtime image (`debian:trixie-slim` for Debian images, `alpine:3.25` for Alpine images).
-
----
-
-## Building Custom Images with `EXTRA_PKGS` or `JAVA_PROFILE`
-
-Build any Java tier locally with `Makefile`:
+To build a tier locally, set `JAVA_PROFILE`:
 
 ```bash
-# Build and test Java 25 extra (Debian)
-make build-java-25 JAVA_PROFILE=extra
-make test-debian JAVA_PROFILE=extra
-
-# Build and test Java 25 full (Alpine)
-make build-java-25-alpine JAVA_PROFILE=full
-make test-alpine JAVA_PROFILE=full
+make build-java-25 JAVA_PROFILE=extra && make test-debian JAVA_PROFILE=extra
+make build-java-25-alpine JAVA_PROFILE=full && make test-alpine JAVA_PROFILE=full
 ```
-
-For custom forks, `scripts/extract-deb-libs.sh` and `scripts/extract-apk-libs.sh` also accept repeatable `--extra-pkg <pkg>` flags to extract shared libraries and scanner metadata.
 
 ---
 
-## Native JNI Libraries and `/tmp` (`noexec`)
+## JNI Libraries and `/tmp` (`noexec`)
 
-Several Java libraries extract native `.so` files into `java.io.tmpdir` (`/tmp`) at startup and load them with `dlopen`:
+Some Java libraries extract native `.so` files to `java.io.tmpdir` (`/tmp`) and load them at startup. Examples are `rocksdbjni` (Kafka Streams), `snappy-java`, `zstd-jni`, Netty native `epoll`, `sqlite-jdbc`, and `jna`.
 
-- Kafka Streams (`rocksdbjni`)
-- `snappy-java`
-- `zstd-jni`
-- Netty native `epoll` transport
-- `sqlite-jdbc` and `jna`
-
-When Kubernetes mounts `/tmp` with `noexec`, `dlopen` fails with `Operation not permitted`. To keep `/tmp` locked down while allowing JNI loading, mount a dedicated `emptyDir` without `noexec` and pass `-Djava.io.tmpdir=/var/tmp/jni` (or remove `noexec` from the `/tmp` `emptyDir` mount) in your pod specification.
+If Kubernetes mounts `/tmp` with `noexec`, loading fails with `Operation not permitted`. To fix this, mount a separate `emptyDir` without `noexec` (for example, at `/var/tmp/jni`) and set `-Djava.io.tmpdir=/var/tmp/jni`.
