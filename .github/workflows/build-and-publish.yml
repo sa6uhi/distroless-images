@@ -375,8 +375,6 @@ jobs:
             type=raw,value=${{ matrix.version }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile == 'minimal' }}
             type=raw,value=${{ matrix.version != '' && format('{0}-{1}', matrix.version, matrix.variant) || '' }},enable=${{ matrix.version != '' && matrix.profile == 'minimal' }}
             type=raw,value=${{ matrix.version != '' && format('{0}-debian13', matrix.version) || '' }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile == 'minimal' }}
-            type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}{{date 'YYYYMMDD'}},enable=${{ matrix.variant == 'debian' && (matrix.profile == '' || matrix.profile == 'minimal') }}
-            type=sha,prefix=${{ matrix.version != '' && format('{0}-sha-', matrix.version) || 'sha-' }},enable=${{ matrix.variant == 'debian' && (matrix.profile == '' || matrix.profile == 'minimal') }}
             type=raw,value=${{ matrix.version != '' && format('{0}-', matrix.version) || '' }}${{ matrix.variant }}-{{date 'YYYYMMDD'}},enable=${{ matrix.profile == '' || matrix.profile == 'minimal' }}
             type=sha,prefix=${{ matrix.version != '' && format('{0}-{1}-sha-', matrix.version, matrix.variant) || format('{0}-sha-', matrix.variant) }},enable=${{ matrix.profile == '' || matrix.profile == 'minimal' }}
             type=raw,value=${{ matrix.profile }},enable=${{ matrix.is_variant_latest && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
@@ -385,8 +383,6 @@ jobs:
             type=raw,value=${{ format('{0}-{1}', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
             type=raw,value=${{ format('{0}-{1}-{2}', matrix.version, matrix.profile, matrix.variant) }},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
             type=raw,value=${{ format('{0}-{1}-debian13', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
-            type=raw,value=${{ format('{0}-{1}-', matrix.version, matrix.profile) }}{{date 'YYYYMMDD'}},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
-            type=sha,prefix=${{ format('{0}-{1}-sha-', matrix.version, matrix.profile) }},enable=${{ matrix.version != '' && matrix.variant == 'debian' && matrix.profile != '' && matrix.profile != 'minimal' }}
             type=raw,value=${{ format('{0}-{1}-{2}-', matrix.version, matrix.profile, matrix.variant) }}{{date 'YYYYMMDD'}},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
             type=sha,prefix=${{ format('{0}-{1}-{2}-sha-', matrix.version, matrix.profile, matrix.variant) }},enable=${{ matrix.version != '' && matrix.profile != '' && matrix.profile != 'minimal' }}
           labels: |
@@ -559,8 +555,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # Release job: creates a GitHub Release with SPDX SBOMs and signed digest
-  # table on pushes to main, scheduled rebuilds, v* tags, or manual runs.
+  # Release job: creates a GitHub Release with SPDX SBOMs and the published
+  # tags and digests on pushes to main, scheduled rebuilds, v* tags, or manual runs.
   # ---------------------------------------------------------------------------
   release:
     name: Create GitHub Release
@@ -602,12 +598,7 @@ jobs:
           fi
 
           {
-            echo "## Distroless Images Release \`${RELEASE_TAG}\`"
-            echo ""
-            echo "Non-root (\`65532:65532\`), \`FROM scratch\` Debian and Alpine distroless images signed keyless with Cosign and scanned with Trivy \`${TRIVY_VERSION}\` and Grype."
-            echo ""
-            echo "| Image | Variant | Platforms | Digest | Tags |"
-            echo "| :--- | :--- | :--- | :--- | :--- |"
+            echo "Non-root (\`65532:65532\`) \`FROM scratch\` images for Debian 13 and Alpine 3.25. Cosign signs every image. Trivy \`${TRIVY_VERSION}\` and Grype scan every image."
             jq -s -r '
               sort_by([
                 (if .image | endswith("/static") then 0 elif .image | endswith("/cc") then 1 else 2 end),
@@ -616,24 +607,25 @@ jobs:
                 (if .variant == "debian" then 0 else 1 end),
                 .name
               ])
-              | .[]
-              | "| `\(.image)` (\(.name)) | \(.variant) | \(if (.platforms | type) == "array" then (.platforms | map("`" + . + "`") | join(", ")) else ("`" + .platforms + "`") end) | `\(.digest)` | \(.tags | map("`" + (split(":")[-1]) + "`") | join(", ")) |"
+              | . as $all
+              | range(length) as $i
+              | $all[$i]
+              | (if $i == 0 or $all[$i - 1].image != .image then "\n### `\(.image)`\n" else empty end),
+                "- **\(.name)** (\(if (.platforms | type) == "array" then (.platforms | join(", ")) else .platforms end))",
+                "  - Tags: \(.tags | map("`" + (split(":")[-1]) + "`") | join(", "))",
+                "  - Digest: `\(.digest)`"
             ' release-assets/release-meta-*.json
             echo ""
-            echo "### Verify with Cosign"
+            echo "### Verify"
+            echo ""
             echo '```bash'
             echo "cosign verify \\"
             echo "  --certificate-oidc-issuer \"https://token.actions.githubusercontent.com\" \\"
             echo "  --certificate-identity-regexp \"^https://github.com/${GITHUB_REPOSITORY}/\" \\"
             echo "  ghcr.io/${GITHUB_REPOSITORY,,}/java:25"
-            echo ""
-            echo "cosign verify \\"
-            echo "  --certificate-oidc-issuer \"https://token.actions.githubusercontent.com\" \\"
-            echo "  --certificate-identity-regexp \"^https://github.com/${GITHUB_REPOSITORY}/\" \\"
-            echo "  ghcr.io/${GITHUB_REPOSITORY,,}/java:25-alpine"
             echo '```'
             echo ""
-            echo "SPDX SBOMs (\`sbom-*.spdx.json\`) are attached below."
+            echo "SPDX SBOMs (\`sbom-*.spdx.json\`) are attached to this release."
           } > release-notes.md
 
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
